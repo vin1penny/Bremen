@@ -285,11 +285,14 @@ class ExperimentRunner:
             paths = [package / "domain.py", package / "video.py"]
             paths.extend(sorted((package / "preprocessing").glob("*.py")))
         else:
-            # Rendering changes must not invalidate expensive model predictions.
+            # Rendering/evaluation changes must not invalidate model predictions.
             paths = [
                 path
                 for path in sorted(package.glob("*.py"))
-                if path.name not in {"visualization.py", "jersey_diagnostics.py"}
+                if path.name not in {"visualization.py", "jersey_diagnostics.py", "lifting.py"}
+                and not path.name.startswith("tracking_")
+                and not path.name.startswith("lifting_")
+                and not path.name.startswith("pitch_scene")
             ]
         return stable_hash(
             {
@@ -490,6 +493,22 @@ class ExperimentRunner:
             "success": all(job.status == JobStatus.COMPLETE for job in jobs),
             "configuration": self.config.model_dump(mode="json"),
         }
+        if self.config.pose_lifting.enabled:
+            from football_pose.lifting import lift_summary
+
+            summary["pose_lifting"] = lift_summary(
+                summary, self.config.pose_lifting,
+                self.config.output_dir / "experiments" / prepared.experiment_id / "pose-lifting",
+            )
+            summary["success"] &= summary["pose_lifting"]["status"] == "COMPLETE"
+        if self.config.tracking_evaluation.enabled:
+            from football_pose.tracking_reports import evaluate_summary_tracking
+
+            summary["tracking_evaluation"] = evaluate_summary_tracking(
+                summary, self.config.tracking_evaluation,
+                self.config.output_dir / "experiments" / prepared.experiment_id / "tracking-evaluation",
+            )
+            summary["success"] &= summary["tracking_evaluation"]["status"] == "COMPLETE"
         atomic_write_json(
             self.config.output_dir / "experiments" / prepared.experiment_id / "summary.json",
             summary,

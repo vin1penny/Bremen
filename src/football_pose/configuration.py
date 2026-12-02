@@ -6,6 +6,9 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from football_pose.tracking_config import TrackingEvaluationConfig
+from football_pose.lifting_config import PoseLiftingConfig
+
 
 class ProcessorSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -128,6 +131,8 @@ class ExperimentConfig(BaseModel):
     video_output: VideoOutputConfig = Field(default_factory=VideoOutputConfig)
     jersey_diagnostics: JerseyDiagnosticsConfig = Field(default_factory=JerseyDiagnosticsConfig)
     pitch_filter: PitchFilterConfig = Field(default_factory=PitchFilterConfig)
+    tracking_evaluation: TrackingEvaluationConfig = Field(default_factory=TrackingEvaluationConfig)
+    pose_lifting: PoseLiftingConfig = Field(default_factory=PoseLiftingConfig)
     fail_fast: bool = False
 
     @model_validator(mode="after")
@@ -138,6 +143,8 @@ class ExperimentConfig(BaseModel):
         model_ids = [model.id for model in self.models]
         if len(model_ids) != len(set(model_ids)):
             raise ValueError("model ids must be unique")
+        if self.tracking_evaluation.enabled and not self.pitch_filter.enabled:
+            raise ValueError("tracking_evaluation requires pitch_filter.enabled")
         return self
 
     def resolved_processors(self) -> list[ProcessorSpec]:
@@ -214,6 +221,8 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ExperimentConf
     config.video_output.root = _resolve_path(base, config.video_output.root)  # type: ignore[assignment]
     config.pitch_filter.checkpoint = _resolve_path(base, config.pitch_filter.checkpoint)
     config.pitch_filter.cache_root = _resolve_path(base, config.pitch_filter.cache_root)  # type: ignore[assignment]
+    config.tracking_evaluation.resolve_paths(base)
+    config.pose_lifting.resolve_paths(base)
     for processor in config.processors:
         processor.params = _resolve_checkpoint_parameters(processor.params, base)
     for model in config.models:
@@ -230,6 +239,8 @@ def load_config(path: str | Path, *, check_paths: bool = True) -> ExperimentConf
 def validate_config_paths(config: ExperimentConfig) -> None:
     """Validate an expanded config as well as one loaded from YAML."""
     processors = config.resolved_processors()
+    config.tracking_evaluation.validate_paths()
+    config.pose_lifting.validate_paths()
     if not config.input.is_file():
         raise FileNotFoundError(f"input video does not exist: {config.input}")
     for model in config.models:

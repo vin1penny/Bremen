@@ -1,5 +1,9 @@
 # Master thesis experiment
 
+Latest additions (2026-11-19): [player-relative pose lifting and animated 3D replay](#player-relative-pose-lifting-and-3d-replay).
+Both are implemented and locally tested; a real football 3D comparison and
+reference-based pose evaluation are still pending.
+
 ## Current production pitch model (2026-10-21)
 
 Use the **Roboflow sports YOLOv8x 32-landmark pitch checkpoint** in every active
@@ -178,7 +182,10 @@ video
   -> common COCO-17 records in original-frame coordinates
   -> cross-tile duplicate removal and pitch-region classification
   -> raw records + on-pitch records + auditable decisions
-  -> evaluation metrics
+       -> optional tracking-based player-presence evaluation
+       -> optional frozen 2D-to-3D pose lifting
+            -> optional animated 3D pitch replay / original-video comparison
+            -> reference-based 3D pose evaluation (pending)
 ```
 
 Each YAML file defines one pipeline. Processor order is execution order. Changing one
@@ -328,9 +335,11 @@ Commands, mounted paths, tmux and downloads are in `server.md` under
 
 The coordinate-export stage now adapts the upstream radar's mapping principle:
 detected image points -> same-frame image-to-pitch homography -> metre coordinates.
-The annotated videos now include a miniature 2D pitch radar. Player association
-over time and tracking-data evaluation remain separate future stages; exports and
-radar do not generate track IDs or assume a DFL coordinate convention.
+The annotated videos now include a miniature 2D pitch radar. Separate optional
+stages implement local temporal association for lifting and tracking-reference
+presence matching; see [pose lifting](docs/pose-lifting.md) and
+[tracking evaluation](docs/tracking-evaluation.md). The location exports and
+radar themselves do not generate track IDs or assume a DFL coordinate convention.
 
 ### Player locations and per-joint pitch-plane projections
 
@@ -389,6 +398,60 @@ prediction/decision/geometry hashes, mapping implementation, pitch size and join
 threshold. Raw predictions, videos and old reports are not overwritten by backfill.
 The CPU-only `export-pitch-locations` command accepts either one `summary.json` or
 an entire `screening.json`; see `server.md` for commands and mounted output paths.
+
+## Player-relative pose lifting and 3D replay
+
+The author confirmed that the anticipated 3D reference uses **player-relative
+coordinates**. Its joint definitions, root, axes, units and time/player alignment
+are still unknown. This permits preparing a relative-pose representation now;
+it does not yet permit a valid numerical reference comparison.
+
+### Frozen pose lifting
+
+The optional `pose_lifting` stage applies the official COCO-input VideoPose3D
+checkpoint to the canonical detections from all three models. It outputs
+Human3.6M-17 skeletons centred at the pelvis, in **camera axes and nominal metres**.
+It uses predicted 2D sequences only, with no retraining or reference input.
+Conservative association breaks at missing frames, ambiguous matches and declared
+cuts. All 17 input joints need support, allowing only short bounded interpolation;
+original scores, support masks and reasons for skipped poses remain auditable.
+This requirement can bias coverage towards clearer players and must be reported.
+
+All output 3D joints are inferred. They do not increase the detected-keypoint
+count or change correctly predicted players, missed players or hallucinations.
+Lifting has independent caching and timing. Enable it in an experiment using
+[the example YAML](configs/pose-lifting.example.yaml), or use `lift-poses` on a
+saved report without rerunning the 2D models. See [settings, commands and output
+definitions](docs/pose-lifting.md).
+
+### Animated pitch visualization
+
+`render-pitch-3d` combines saved lifted poses with their estimated pitch ground
+anchors, rotates camera-relative joints into pitch axes using an explicitly
+estimated pinhole camera, and exports an offline `viewer.html` plus `scene.json`.
+The viewer supports 3D-only playback, orbit/zoom, segment following, frame stepping,
+slow motion and synchronized comparison with a locally selected original video.
+Ground positions come from predictions, not external reference tracking.
+
+Camera intrinsics are assumed or partly supplied; rejected fits and missing poses
+remain gaps. Grounding places the lowest foot on the pitch, so airborne height is
+not reconstructed. Segment colours are not verified player/team identities.
+These are qualitative visualization conventions, not 3D accuracy evidence.
+See [viewer commands, synchronization and limitations](docs/3d-pitch-viewer.md).
+
+### Current validation and remaining work
+
+On 2026-11-19, the lifting-stage regression run passed **126 tests** with two
+checkpoint-dependent FSRCNN skips, including real CPU inference with the official
+VideoPose3D weights. The later viewer regression run passed **132 tests**, again
+with two FSRCNN skips; these overlapping suites must not be added together.
+Synthetic browser checks verified playback, video synchronization, controls,
+mobile layout and blank frames/tails. This establishes software behavior, not
+football pose accuracy. The local `experiment-output/pose-3d-viewer-demo/` contains
+**synthetic motion only**. No completed real football lifting archive or real 3D
+comparison was available locally during validation. Next: run lifting on saved
+football detections, inspect coverage/skips and the synchronized replay, then
+define a reference comparison once the external 3D format is available.
 
 ## Experiment stages
 
@@ -603,6 +666,10 @@ base contains three models and therefore produces three job directories per cond
 | `locations/*/player-locations.parquet` / `.csv` | Ground-anchor locations in metres with source pixels and timestamps | Player-location analysis; use `kept=true` for deduplicated on-pitch poses |
 | `locations/*/keypoint-pitch-projections.parquet` | All COCO-17 joints projected to the pitch plane | Diagnostic geometry, **not true 3D joint locations** |
 | `locations/*/manifest.json` | Location hashes, coordinate convention, thresholds and limitations | Reproduce and interpret the exports |
+| Lifting `poses-3d.parquet` / `joints-3d.csv` | Inferred pelvis-relative Human3.6M-17 coordinates and original 2D support | Relative-pose analysis; not additional measured keypoints |
+| Lifting `lifting-decisions.csv` / `summary.json` | Every raw pose's lifting status, reasons, coverage, hashes and timings | Audit selective coverage and reproduce lifting |
+| Viewer `scene.json` / `viewer.html` | Pitch-placed skeletons, camera assumptions and synchronized interactive replay | Qualitative comparison with the source video |
+| `pitch-viewers.json` | Viewer paths and skipped-job reasons | Entry point for a rendered experiment/suite |
 | `runner/predictions.jsonl` | Merged raw runner predictions | Human-readable debugging and conversion source |
 | `runner/attempt-*/shard-*.jsonl` | Predictions produced by one execution shard | Diagnose sharding and merge behavior |
 | `runner/attempt-*/*.log` | Model-container standard output and errors | Diagnose warnings, crashes, CUDA errors, and dependency problems |
@@ -714,11 +781,19 @@ tile records must be deduplicated before being compared with ground truth.
   ground-point classification, and filtered archives.
 - `src/football_pose/pitch_locations.py`: automatic metre-coordinate exports and
   CPU-only backfill from saved experiment/screening reports.
+- `src/football_pose/lifting.py` and `lifting_config.py`: optional lifting stage,
+  saved-report CLI, provenance, coverage and coordinate exports.
+- `src/football_pose/lifting_tracks.py` and `lifting_backend.py`: conservative
+  temporal association/support handling and frozen VideoPose3D inference.
+- `src/football_pose/pitch_scene.py`, `pitch_scene_geometry.py` and `pitch_scene.html`:
+  saved-result joins, estimated camera orientation, grounding and offline replay.
 - `runners/`: isolated YOLO Pose, HRNet-W32, and OpenPose adapters.
 - `src/football_pose/hrnet_input.py`: existing YOLO player detector → person crops
   for HRNet, with automatic reuse of shared person-crop artifacts.
 - `experiment-output/` or the configured server results directory: manifests, logs,
   JSONL, and Parquet results.
 
-The metric implementation follows after the ground-truth format, camera projection,
-and timestamp synchronization are confirmed.
+COCO metrics and optional tracking-based player-presence matching are implemented.
+Actual football-reference alignment remains to be validated. Relative 3D lifting
+and qualitative replay are implemented; reference-based 3D pose metrics remain
+pending the reference joint format, coordinate conventions and synchronization.

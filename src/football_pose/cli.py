@@ -15,6 +15,74 @@ from football_pose.preprocessing import REGISTRY
 app = typer.Typer(no_args_is_help=True, help="Run modular football pose experiments.")
 
 
+@app.command("render-pitch-3d")
+def render_saved_pitch_3d(
+    report: Path,
+    output_root: Path = typer.Option(..., help="Destination for offline animated 3D viewers."),
+    lifting_report: Path | None = typer.Option(None, help="Separate lifting index for this source report, if needed."),
+    model: str | None = typer.Option(None, help="Limit to this model ID."),
+    method: str | None = typer.Option(None, help="Limit to this screening condition."),
+    start_seconds: float = typer.Option(0., min=0, help="Start timestamp on the original source clock."),
+    duration_seconds: float = typer.Option(30., min=.01, max=300, help="Bounded preview window; no model rerun."),
+    focal_length_px: float | None = typer.Option(None, min=1, help="Optional original-image focal length; otherwise estimated."),
+) -> None:
+    from football_pose.pitch_scene import render_pitch_report
+
+    try:
+        path = render_pitch_report(report, output_root, lifting_report=lifting_report, model=model, method=method,
+                                   start_seconds=start_seconds, duration_seconds=duration_seconds, focal_length_px=focal_length_px)
+    except (ValueError, OSError, KeyError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    result = json.loads(path.read_text())
+    typer.echo(f"3D pitch index: {path}")
+    for entry in result["viewers"]:
+        typer.echo(f'{entry["model_id"]}: {entry["viewer"]} ({entry["displayed_poses"]} displayed poses)')
+    for entry in result["skipped"]:
+        typer.echo(f'Skipped: {entry.get("model_id", "condition")}: {entry["reason"]}', err=True)
+    if not result["success"]:
+        raise typer.Exit(1)
+
+
+@app.command("lift-poses")
+def lift_saved_poses(
+    report: Path,
+    config: Path = typer.Option(..., help="Pose-lifting YAML; uses existing 2D archives."),
+    output_root: Path = typer.Option(..., help="Destination for player-relative 3D poses and audit tables."),
+) -> None:
+    from football_pose.lifting import lift_report
+    from football_pose.lifting_config import load_lifting_config
+
+    try:
+        path = lift_report(report, load_lifting_config(config), output_root)
+    except (ValueError, OSError, KeyError, RuntimeError, ImportError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"Pose lifting: {path}")
+    if not json.loads(path.read_text())["success"]:
+        raise typer.Exit(1)
+
+
+@app.command("evaluate-tracking")
+def evaluate_tracking(
+    report: Path,
+    config: Path = typer.Option(..., help="Tracking-evaluation YAML with time/coordinate mapping."),
+    output_root: Path = typer.Option(..., help="Destination for presence evaluation; no model inference."),
+) -> None:
+    from football_pose.tracking_config import load_tracking_config
+    from football_pose.tracking_reports import evaluate_report_tracking
+
+    try:
+        path = evaluate_report_tracking(report, load_tracking_config(config), output_root)
+    except (ValueError, OSError, KeyError, ImportError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"Tracking evaluation: {path}")
+    typer.echo(f"Comparison: {path.parent / 'comparison.csv'}")
+    if not json.loads(path.read_text())["success"]:
+        raise typer.Exit(1)
+
+
 @app.command("render-videos")
 def render_saved_videos(
     report: Path,

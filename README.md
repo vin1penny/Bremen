@@ -14,6 +14,26 @@ The repository now includes a configuration-driven pipeline for the master-thesi
 
 The server schedule is **stage-serial and GPU-parallel**: models run in YAML order (the default screen uses YOLO26, OpenPose, then HRNet), each using its configured GPUs. Frame/crop indices are deterministically sharded across those GPUs and merged afterward. If any shard reports a CUDA OOM, the whole model attempt is restarted with half the batch size.
 
+An optional final [tracking evaluation](./docs/tracking-evaluation.md) matches pose
+ground positions against DFL player tracks. It reports correctly predicted and
+missed players, hallucinations, and separate boundary/official exclusions, with
+configurable tolerance for pitch-calibration error. Use
+[`tracking_evaluation`](./configs/tracking-evaluation.example.yaml) in an experiment
+configuration, or `evaluate-tracking` to evaluate saved results without model inference.
+
+The optional [pose-lifting stage](./docs/pose-lifting.md) applies frozen VideoPose3D
+to saved COCO-17 sequences and exports pelvis-relative 3D skeletons, input-support
+masks and skipped-prediction reasons. Use
+[`pose_lifting`](./configs/pose-lifting.example.yaml) in an experiment, or
+`lift-poses` on a saved report without rerunning the 2D models. These inferred 3D
+poses are separate from detection counts and still require reference evaluation.
+
+Use [`render-pitch-3d`](./docs/3d-pitch-viewer.md) to turn completed lifting and
+pitch-location results into an offline animated 3D pitch viewer. It supports
+orbit/zoom, frame stepping, segment focus and synchronized comparison with a
+locally selected original video. Camera orientation and foot placement are
+explicitly estimated; no models are rerun for visualization.
+
 ### Local setup and smoke run
 
 Python 3.12 is used by the new package:

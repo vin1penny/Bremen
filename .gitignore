@@ -187,3 +187,6 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Local thesis-agent briefs, evidence notes, drafts, and illustrations
+/.thesis-agents/

@@ -205,10 +205,32 @@ def comparison_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
             raw = int(outputs["records"]) if "records" in outputs else None
             pitch = int(outputs["on_pitch_records"]) if "on_pitch_records" in outputs else None
             model_seconds = timings.get("model_wall_seconds")
+            evaluation = next((entry for entry in summary.get("tracking_evaluation", {}).get("jobs", [])
+                               if entry["model_id"] == model_id), {})
+            counts = evaluation.get("counts", {}) if evaluation.get("status") == "COMPLETE" else {}
+            lifting = next((entry for entry in summary.get("pose_lifting", {}).get("jobs", [])
+                            if entry["model_id"] == model_id), {})
             rows.append({
                 "method": condition["method"], "model": model_id,
                 "status": condition["status"] if condition.get("error") else job.get("status", condition["status"]),
                 "raw_records": raw, "on_pitch_records": pitch,
+                "tracking_status": evaluation.get("status"),
+                "correctly_predicted_players": counts.get("correctly_predicted_players"),
+                "missed_players": counts.get("missed_players"),
+                "hallucinations": counts.get("hallucinations"),
+                "ignored_boundary_predictions": counts.get("ignored_boundary_predictions"),
+                "ignored_boundary_players": counts.get("ignored_boundary_players"),
+                "matched_boundary_players": counts.get("matched_boundary_players"),
+                "ignored_non_players": counts.get("ignored_non_players"),
+                "tracking_evaluated_frames": evaluation.get("evaluated_frames"),
+                "tracking_evaluation": evaluation.get("outputs", {}).get("summary"),
+                "tracking_error": evaluation.get("error"),
+                "lifting_status": lifting.get("status"),
+                "lifted_poses": lifting.get("lifted_poses"),
+                "lifting_coverage": lifting.get("coverage"),
+                "lifting_seconds": lifting.get("wall_seconds"),
+                "lifting_summary": lifting.get("outputs", {}).get("summary"),
+                "lifting_error": lifting.get("error"),
                 "raw_per_frame": raw / frame_count if raw is not None and frame_count else None,
                 "on_pitch_per_frame": pitch / frame_count if pitch is not None and frame_count else None,
                 "model_seconds": model_seconds,
@@ -246,6 +268,9 @@ def write_comparison(root: Path, report: dict[str, Any]) -> None:
                "preprocessing_wall_seconds", "preprocessing_cache_hit"]
     headings = ["Method", "Model", "Status", "Raw", "On pitch", "Δ on pitch %",
                 "Raw/frame", "Model s", "Δ time %", "Source fps", "Preproc s", "Cache hit"]
+    if any(row["tracking_status"] is not None for row in rows):
+        columns.extend(["tracking_status", "correctly_predicted_players", "missed_players", "hallucinations"])
+        headings.extend(["Tracking", "Correct", "Missed", "Hallucinations"])
     text = ["# Preprocessing comparison", "",
             "Raw/on-pitch counts are yield diagnostics, not accuracy. Percentages use the same model's baseline.",
             "Model time includes container startup and input decoding. Preprocessing is shared across models.",

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D pitch replay</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#e9f2ed;background:#101b19;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;padding:24px;max-width:1900px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:18px}
+h1{font-size:25px;font-weight:600;margin:6px 0}p{margin:6px 0;color:#a9beb5;font-size:13px;line-height:1.6}
+.eyebrow{font-size:11px;letter-spacing:.16em;color:#85d5ac;text-transform:uppercase}.badge{background:#253b31;color:#ade4c4;border:1px solid #3a604c;padding:9px 13px;border-radius:20px;font-size:12px}
+.panels{display:grid;grid-template-columns:1fr;gap:16px}.panels.compare{grid-template-columns:1.35fr 1fr}
+.panel{border:1px solid #30413b;background:#14251f;border-radius:14px;overflow:hidden;min-width:0;position:relative}
+.panelbar{padding:12px 16px;background:#192c25;font-size:12px;display:flex;justify-content:space-between;gap:10px;color:#c7d7cf}
+#canvas{display:block;width:100%;height:min(62vh,680px);min-height:360px;touch-action:none;cursor:grab}
+.hint{position:absolute;left:16px;bottom:12px;font-size:11px;color:#aec6b9;pointer-events:none}
+#videoPanel{display:none;background:#080f0c}#video{width:100%;height:min(62vh,680px);min-height:360px;object-fit:contain;background:#080f0c;display:block}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}button,select,.file{background:#20392d;color:#e3f0e9;border:1px solid #3c5949;border-radius:7px;padding:9px 12px;font:inherit;font-size:12px;cursor:pointer}
+button:hover,.file:hover{background:#2a4938}button.primary{background:#b7f0cb;color:#163424;border-color:#b7f0cb;font-weight:600;min-width:78px}
+label{font-size:12px;color:#b4c6bc;display:inline-flex;gap:8px;align-items:center}input[type=number]{width:74px;background:#182c23;border:1px solid #3c5949;color:#fff;border-radius:6px;padding:7px}
+.timeline{display:flex;gap:14px;align-items:center;padding:18px 0 8px}#time{font-variant-numeric:tabular-nums;min-width:126px;font-size:13px}#scrub{flex:1;accent-color:#b7f0cb;min-width:80px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}.metric{border-top:1px solid #34473d;padding:13px 0}.metric span{display:block;font-size:11px;color:#9db6a6;margin-bottom:6px}.metric strong{font-size:16px;font-weight:500}
+#note{color:#e4c786;min-height:20px}details{margin-top:16px;padding:14px 16px;border:1px solid #30413b;border-radius:10px;font-size:12px;color:#b3c8bc}summary{cursor:pointer}li{margin:8px 0;line-height:1.5}#file{display:none}
+@media(max-width:900px){body{padding:14px}.panels.compare{grid-template-columns:1fr}#canvas,#video{height:48vh;min-height:300px}header{align-items:flex-start}.metrics{grid-template-columns:repeat(2,1fr)}}
+</style></head><body>
+<header><div><div class="eyebrow">Football pose lab · spatial replay</div><h1 id="title">3D pitch replay</h1><p>Explore the lifted skeletons on a 105 × 68 m pitch, or compare with the source video.</p></div><div class="badge" id="badge">Estimated reconstruction</div></header>
+<div class="panels" id="panels"><section class="panel"><div class="panelbar"><span>3D pitch</span><span id="frameLabel">Frame —</span></div><canvas id="canvas" aria-label="Interactive 3D pitch view"></canvas><div class="hint">Drag to orbit · shift-drag to pan · scroll to zoom</div></section>
+<section class="panel" id="videoPanel"><div class="panelbar"><span>Local source video</span><span id="videoStatus">Not loaded</span></div><video id="video" muted playsinline controls></video></section></div>
+<div class="controls"><button id="play" class="primary">Play</button><button id="prev" aria-label="Previous source frame">← Frame</button><button id="next" aria-label="Next source frame">Frame →</button>
+<label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+<button id="reset">Full pitch</button><button id="top">Top view</button><label>Focus <select id="focus"><option value="">All segments</option></select></label>
+<label>Skeleton size <select id="scale"><option value="1">1×</option><option value="2">2× display only</option><option value="4">4× display only</option></select></label>
+<label class="file" for="file">Load original video</label><input type="file" id="file" accept="video/*,.mov"><button id="solo" hidden>3D only</button><button id="unload" hidden>Unload video</button>
+<label title="Source timestamp = browser video time + this offset">Video offset (s) <input type="number" id="offset" step="0.001" value="0"></label></div>
+<div class="timeline"><span id="time">0.000 s</span><input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Source timestamp"></div>
+<div class="metrics"><div class="metric"><span>Displayed / lifted / raw</span><strong id="counts">—</strong></div><div class="metric"><span>Pitch fit / camera</span><strong id="calibration">—</strong></div><div class="metric"><span>Mean temporal span support</span><strong id="support">—</strong></div><div class="metric"><span>Source time</span><strong id="sourceTime">—</strong></div></div>
+<p id="note"></p><p id="expected"></p><details><summary>Interpretation and provenance</summary><ul id="assumptions"></ul><p id="hash"></p><p>Temporal support is not confidence. Segment colours do not represent teams. Video selection stays on your device; name, size and dimensions are checked, but the browser does not verify its hash.</p></details>
+<script id="scene" type="application/json">__SCENE_JSON__</script>
+<script>
+'use strict';
+const scene=JSON.parse(document.getElementById('scene').textContent),frames=scene.frames;
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d'),video=$('video');
+const first=scene.timeline?.start??frames[0].time,last=scene.timeline?.end??frames.at(-1).until;
+let time=first,playing=false,loaded=false,url=null,compare=true,lastTick=performance.now(),currentIndex=0;
+let azimuth=-Math.PI/2,elevation=.72,distance=126,target=[52.5,34,0],drag=null,view={};
+$('title').textContent=scene.title;document.title=scene.title;
+if(scene.synthetic){$('badge').textContent='Synthetic viewer test · not results';$('badge').style.color='#ffe09f'}
+$('offset').value=scene.video.time_origin??0;
+$('scrub').min=first;$('scrub').max=last-0.000001;$('scrub').value=first;
+$('expected').textContent='Expected source: '+scene.video.name+' · '+scene.video.width+' × '+scene.video.height;
+$('hash').textContent='Expected source SHA-256: '+scene.video.sha256;
+for(const text of scene.assumptions){const li=document.createElement('li');li.textContent=text;$('assumptions').append(li)}
+if(scene.timeline){const li=document.createElement('li');li.textContent=scene.timeline.note;$('assumptions').append(li)}
+const ids=[...new Set(frames.flatMap(f=>f.players.map(p=>p.id)))];
+for(const id of ids){const option=document.createElement('option');option.value=id;option.textContent=id;$('focus').append(option)}
+const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a));
+function indexAt(t){let lo=0,hi=frames.length;while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].time<=t)lo=mid+1;else hi=mid}return Math.max(0,lo-1)}
+function activeFrame(){currentIndex=indexAt(time);const f=frames[currentIndex];return time>=f.time&&time<f.until?f:null}
+function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);view.w=r.width;view.h=r.height}
+new ResizeObserver(resize).observe(canvas);
+function setupCamera(){const eye=add(target,mul([Math.cos(elevation)*Math.cos(azimuth),Math.cos(elevation)*Math.sin(azimuth),Math.sin(elevation)],distance));const f=unit(sub(target,eye)),r=unit(cross(f,[0,0,1])),u=cross(r,f);view={...view,eye,f,r,u,lens:view.h*.95}}
+function project(p){const v=sub(p,view.eye),depth=dot(v,view.f);if(depth<.2)return null;return [view.w/2+dot(v,view.r)*view.lens/depth,view.h/2-dot(v,view.u)*view.lens/depth,depth]}
+function line(points,color,width=1,closed=false,fill=null){const p=points.map(project);if(p.some(v=>!v))return;ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));if(closed)ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+function rect(x,y,w,h,color,width=1,fill=null){line([[x,y,0],[x+w,y,0],[x+w,y+h,0],[x,y+h,0]],color,width,true,fill)}
+function circle(x,y,r){line(Array.from({length:65},(_,i)=>[x+r*Math.cos(i/64*2*Math.PI),y+r*Math.sin(i/64*2*Math.PI),.01]),'#a9cbb6',1)}
+function colour(id){let hash=0;for(const ch of id)hash=(Math.imul(hash,31)+ch.charCodeAt(0))|0;return 'hsl('+((hash>>>0)%360)+' 78% 72%)'}
+function drawPitch(){rect(-4,-4,113,76,'#294d3c',1,'#1c382b');for(let i=0;i<10;i++)rect(i*10.5,0,10.5,68,'transparent',0,i%2?'#315d43':'#2b533c');rect(0,0,105,68,'#b5d2bc',1.3);line([[52.5,0,0],[52.5,68,0]],'#b5d2bc',1);circle(52.5,34,9.15);circle(52.5,34,.18);for(const x of [0,105]){const sign=x? -1:1;rect(x,13.84,sign*16.5,40.32,'#b5d2bc');rect(x,24.84,sign*5.5,18.32,'#b5d2bc');circle(x+sign*11,34,.2);line([[x,30.34,0],[x,30.34,2.44],[x,37.66,2.44],[x,37.66,0]],'#e1ede3',1.6);line([[x,30.34,2.44],[x-sign*2,30.34,1.6],[x-sign*2,37.66,1.6],[x,37.66,2.44]],'#708f7d',1)}
+for(const [text,p] of [['P0 · (0, 0)',[0,-3,0]],['105 m',[105,-3,0]],['68 m',[-3,68,0]]]){const q=project(p);if(q){ctx.fillStyle='#a7c5b2';ctx.font='11px system-ui';ctx.fillText(text,q[0],q[1])}}}
+function drawPlayer(p){const scale=Number($('scale').value),feet=[(p.joints[3][0]+p.joints[6][0])/2,(p.joints[3][1]+p.joints[6][1])/2,0],joints=p.joints.map(v=>add(feet,mul(sub(v,feet),scale))),color=colour(p.id);const shadow=project(feet);if(shadow){ctx.fillStyle='#0a1c1899';ctx.beginPath();ctx.ellipse(shadow[0],shadow[1],Math.max(2,view.lens/shadow[2]*.35*scale),Math.max(1,view.lens/shadow[2]*.14*scale),0,0,Math.PI*2);ctx.fill()}
+for(let i=1;i<17;i++)line([joints[scene.parents[i]],joints[i]],color,$('focus').value===p.id?3:2);
+const head=project(joints[10]);if(head){ctx.beginPath();ctx.arc(head[0],head[1],Math.max(1.7,view.lens/head[2]*.075*scale),0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
+if($('focus').value===p.id&&head){ctx.font='11px system-ui';ctx.fillStyle='#fff';ctx.fillText(p.id,head[0]+10,head[1]-8)}}
+function draw(){if(!view.w)return;const frame=activeFrame(),focus=frame?.players.find(p=>p.id===$('focus').value);if(focus)target=[focus.joints[0][0],focus.joints[0][1],.8];setupCamera();ctx.fillStyle='#10221c';ctx.fillRect(0,0,view.w,view.h);drawPitch();const players=frame?.players||[];players.slice().sort((a,b)=>dot(sub(b.joints[0],view.eye),view.f)-dot(sub(a.joints[0],view.eye),view.f)).forEach(drawPlayer);
+$('frameLabel').textContent=frame?'Frame '+frame.index:'No source sample';$('counts').textContent=frame?`${players.length} / ${frame.lifted_poses} / ${frame.raw_predictions}`:'0 / — / —';$('calibration').textContent=frame?.camera?`${frame.geometry_source} / ${frame.camera.mode==='supplied_focal_length'?'f supplied':'f estimated'}`:'Unavailable';$('support').textContent=players.length?(100*players.reduce((s,p)=>s+p.temporal_context_fraction,0)/players.length).toFixed(1)+'%':'—';$('sourceTime').textContent=frame?frame.time.toFixed(3)+' s':'No pose held through gap';$('time').textContent=time.toFixed(3)+' / '+last.toFixed(3)+' s';$('scrub').value=time;$('play').textContent=playing?'Pause':'Play';const notes=Object.entries(frame?.excluded||{}).filter(([,n])=>n).map(([k,n])=>`${n} ${k.replaceAll('_',' ')}`);if(frame?.camera_error)notes.unshift(frame.camera_error.replaceAll('_',' '));if(!frame)notes.push('No data at this timestamp');if(loaded&&Math.abs((video.currentTime+Number($('offset').value))-time)>.1)notes.push('Video outside selected time or seeking');$('note').textContent=notes.join(' · ')||'All available lifted poses are shown.';}
+function pause(){playing=false;if(loaded)video.pause()}
+function seek(t){time=Math.max(first,Math.min(last-.000001,t));if(loaded){const wanted=time-Number($('offset').value);if(wanted>=0&&wanted<=video.duration)video.currentTime=wanted}draw()}
+$('play').onclick=()=>{if(playing){pause();return}if(time>=last-.002)seek(first);playing=true;if(loaded){video.playbackRate=Number($('speed').value);video.play().catch(()=>{pause();$('videoStatus').textContent='Use the video play control'})}};
+$('scrub').oninput=()=>{pause();seek(Number($('scrub').value))};$('prev').onclick=()=>{pause();seek(frames[Math.max(0,indexAt(time)-1)].time)};$('next').onclick=()=>{pause();seek(frames[Math.min(frames.length-1,indexAt(time)+1)].time)};
+$('speed').onchange=()=>{video.playbackRate=Number($('speed').value)};$('offset').onchange=()=>{if(!Number.isFinite(Number($('offset').value)))$('offset').value=scene.video.time_origin||0;pause();seek(time)};
+$('focus').onchange=()=>{distance=$('focus').value?10:126;if(!$('focus').value)target=[52.5,34,0]};$('reset').onclick=()=>{$('focus').value='';target=[52.5,34,0];distance=126;azimuth=-Math.PI/2;elevation=.72};$('top').onclick=()=>{elevation=1.55;distance=$('focus').value?12:135};
+canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId)};canvas.onpointerup=()=>{drag=null};canvas.onpointercancel=()=>{drag=null};canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(e.shiftKey){$('focus').value='';target=add(target,add(mul(view.r,-dx*distance/700),mul([view.u[0],view.u[1],0],dy*distance/700)))}else{azimuth-=dx*.007;elevation=Math.max(.08,Math.min(1.55,elevation+dy*.006))}drag={x:e.clientX,y:e.clientY}};canvas.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(3,Math.min(250,distance*Math.exp(e.deltaY*.001)))},{passive:false});
+function panelLayout(){$('panels').classList.toggle('compare',loaded&&compare);$('videoPanel').style.display=loaded&&compare?'block':'none';$('solo').hidden=!loaded;$('unload').hidden=!loaded;$('solo').textContent=compare?'3D only':'Show comparison'}
+$('solo').onclick=()=>{compare=!compare;panelLayout()};$('unload').onclick=()=>{pause();loaded=false;video.removeAttribute('src');video.load();if(url)URL.revokeObjectURL(url);url=null;$('file').value='';panelLayout()};
+$('file').onchange=()=>{const file=$('file').files[0];if(!file)return;pause();loaded=false;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);video.src=url;video.onloadedmetadata=()=>{if(video.videoWidth!==scene.video.width||video.videoHeight!==scene.video.height){$('videoStatus').textContent='Dimensions differ: check source or use exact original';loaded=false;compare=true;$('videoPanel').style.display='block';$('panels').classList.add('compare');return}loaded=true;compare=true;panelLayout();const match=file.name===scene.video.name&&(!scene.video.size_bytes||file.size===scene.video.size_bytes);$('videoStatus').textContent=match?'Metadata matches · hash unverified':'Different file · check time offset';seek(time)};video.onerror=()=>{$('videoStatus').textContent='Browser cannot decode this video';loaded=false;$('videoPanel').style.display='block';$('panels').classList.add('compare')}};
+video.onplay=()=>{if(loaded)playing=true};video.onpause=()=>{if(loaded)playing=false};video.onended=()=>{playing=false};video.onratechange=()=>{const value=String(video.playbackRate);if([...$('speed').options].some(o=>o.value===value))$('speed').value=value};
+function tick(now){const dt=Math.min((now-lastTick)/1000,.2);lastTick=now;if(loaded){time=video.currentTime+Number($('offset').value);if(playing&&time>=last){pause();seek(last-.000001)}}else if(playing){time+=dt*Number($('speed').value);if(time>=last){pause();time=last-.000001}}draw();requestAnimationFrame(tick)}
+resize();requestAnimationFrame(tick);
+</script></body></html>

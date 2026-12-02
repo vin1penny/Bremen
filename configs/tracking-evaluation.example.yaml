@@ -1,0 +1,23 @@
+# Copy this block into an experiment YAML for evaluation after inference,
+# or pass this standalone file to evaluate-tracking for existing archives.
+tracking_evaluation:
+  enabled: false
+  positions: ../sample/DFL-04.03_positions_raw_observed_DFL-COM-000001_DFL-MAT-J041UH.xml
+  match_information: ../sample/DFL_02_01_matchinformation_DFL-COM-000001_DFL-MAT-J041UH.xml
+  game_section: firstHalf
+  # Deliberately unset: UTC instant at prediction timestamp_seconds == 0.
+  video_start_utc: null
+  time_scale: 1.0
+  tracking_origin: center
+  # Set each to 1 or -1 after confirming orientation against the pitch template.
+  x_direction: null
+  y_direction: null
+  match_distance_m: 2.0
+  boundary_ignore_margin_m: 2.0
+  expected_player_count: 22 # includes both goalkeepers; not just players in view
+  max_interpolation_gap_seconds: 0.12
+  allow_fallback_geometry: false
+  non_player_positions: null
+  non_player_distance_m: 2.0
+  frames_jsonl: null
+  cache_root: ../experiment-output/tracking-cache

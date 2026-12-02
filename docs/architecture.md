@@ -24,7 +24,12 @@ flowchart LR
     Q --> X["Cross-region duplicate removal"]
     X --> S
     S --> K["On-pitch Parquet + decision audit"]
-    K --> E["Future evaluation layer"]
+    K --> E["Tracking-based player-presence evaluation"]
+    Q --> L["Optional temporal COCO-17 to Human3.6M-17 lifting"]
+    K --> L
+    L --> J["Pelvis-relative 3D archive + support/decision audit"]
+    J --> W["Offline 3D pitch replay + optional source video comparison"]
+    F --> W
 ```
 
 The model arrows describe scheduling, not data dependence: every model reads the same immutable artifact. Models run serially to give each one all selected GPUs and to avoid cross-model memory contention. Within a model, artifact sequence index modulo GPU count assigns frames or crops to independent processes. Their records are schema-validated, checked for duplicate identities, sorted deterministically, and atomically merged.
@@ -117,7 +122,25 @@ The server is for validated scaling, not exploratory debugging. Run unit and CPU
 
 Jobs are bounded by per-model timeouts, containers terminate after each shard, preprocessing artifacts are atomic, and completed model archives are resumable. Preserve logs and manifests. If a large run fails, diagnose it from the smallest reproducible input rather than repeatedly debugging against the shared GPUs.
 
-Evaluation consumes archives and never needs to rerun inference. Its implementation is deferred until the DFL/Werder annotation taxonomy, image-plane projection, and time synchronization are known.
+Player-presence evaluation consumes saved pitch-location archives and DFL tracking without rerunning inference. It uses one-to-one assignment with configurable metre tolerance, a boundary exclusion band, optional official/staff references, and explicit tracking/geometry coverage checks. It runs at the end of an experiment when `tracking_evaluation` is enabled, or independently through `evaluate-tracking`. Time and coordinate alignment remain explicit configuration inputs; this does not evaluate joint correctness. See [tracking evaluation](tracking-evaluation.md) for definitions and usage.
+
+Optional [pose lifting](pose-lifting.md) associates supported 2D poses into short
+sequences and applies a frozen VideoPose3D COCO-input model. It outputs a separate
+Human3.6M-17 archive in pelvis-relative camera axes, with nominal metre units,
+original 2D scores, interpolation masks and an audit of every skipped prediction.
+It uses original-frame dimensions from artifact metadata, never the pitch-plane
+homography to reconstruct above-ground joints. `pose_lifting` enables it after
+inference/pitch filtering; `lift-poses` processes saved reports independently.
+Its own cache, failure state and timing are separate from the 2D model jobs.
+All 3D joints are inferred, and detection/presence metrics remain unchanged.
+Reference-based 3D pose evaluation is still a future stage.
+
+The separate `render-pitch-3d` command joins saved lifting and pitch-location
+exports, estimates camera orientation from the source-frame homography under
+declared pinhole assumptions, and creates an offline interactive HTML scene.
+Missing poses/geometry remain gaps. Grounding and optional display magnification
+are visualization conventions; the original relative poses and metrics stay intact.
+See [3D pitch viewer](3d-pitch-viewer.md) for synchronization and coordinate details.
 
 ## Third-party model licensing
 

@@ -1,0 +1,24 @@
+# Standalone lift-poses settings; the same block is accepted in an experiment YAML.
+pose_lifting:
+  enabled: true
+  checkpoint: ../models/videopose3d/pretrained_h36m_detectron_coco.bin
+  checkpoint_sha256: d3219e005b50591f694da5cbaf6849f060d6b2cf895864a779f8a992ac63a232
+  device: cpu  # Or mps; cuda:N requires physical GPU N in CUDA_VISIBLE_DEVICES.
+  input_selection: auto  # on_pitch for pitch-filtered runs, otherwise all predictions.
+  association: geometry  # person_id is NOT a persistent player identity.
+  break_before_frames: []  # Source frame indices immediately after known camera cuts.
+  keypoint_confidence: 0.2
+  minimum_tracking_joints: 6
+  minimum_track_frames: 3
+  maximum_frame_gap_seconds: 0.12
+  maximum_joint_gap_seconds: 0.12
+  association_distance_ratio: 0.3
+  ambiguity_margin: 0.05
+  duplicate_distance_ratio: 0.04
+  target_fps: 50
+  chunk_frames: 128
+  cpu_threads: 4
+  # Normally read from the existing artifact; never use resized/cropped dimensions.
+  frames_jsonl: null
+  image_width: null
+  image_height: null
