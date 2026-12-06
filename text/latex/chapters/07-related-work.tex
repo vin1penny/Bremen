@@ -1,0 +1,62 @@
+\chapter{Related Work}
+\label{chap:related-work}
+\label{sec:literature-positioning}
+Three choices recur in work on difficult sports imagery. The recording setup determines what can be observed, model training determines what the predictor has learned to recognise, and input processing changes the evidence it receives at inference. The closest comparisons to this study differ along these dimensions.
+
+\section{Football and sports pose pipelines}
+Within football, AutoSoccerPose extracts shooter regions before applying two-dimensional pose models \parencite{yeung2024autosoccerpose}. Its zero-shot pose comparison uses $100\times100$-pixel crops, providing an example of region-based input preparation in a football pose pipeline. However, its detector is separately fine-tuned on SoccerNet and other pipeline components are trained. The study therefore illustrates combining adaptation and input selection; it neither tests a wholly frozen system nor isolates an improvement caused by cropping. A selected shooter also differs from the objective of recovering poses for all eligible players in a wide scouting view.
+
+Seweryn and colleagues directly investigate super-resolution before object detection in SoccerNet football video \parencite{seweryn2025footballsr}. They train RLFN enhancement models on SoccerNet or the UHDSR8K high-resolution dataset and describe the Faster R-CNN detector used in evaluation as unchanged. Their results differ across box-detection metrics, supporting a conditional benefit rather than uniform improvement. This provides football-specific precedent for enhancing inputs to an existing predictor, while retaining two important differences from this thesis: the study trains its enhancement component and evaluates boxes rather than anatomical keypoints.
+
+Colour has also been used to find football players. Gerke et al. combine sequence-adaptive colour classifiers with a detector based on oriented gradients, and Oki et al. study colour features in synthetic aerial views \parencite{gerke2013color,oki2019color}. Both use appearance to distinguish players from the scene. The jersey condition in \autoref{sec:jersey-enhancement} uses a match palette to decide which input pixels receive enhancement, leaving person detection to the pose pipeline.
+
+The reference available for a player changes the question a system can answer. In ASPset, calibrated synchronised views supported triangulation and refinement of 3D joint positions in outdoor sports \parencite{nibali2021aspset}. A player position on a pitch supports a different comparison. It can corroborate player presence in the scouting feed, while an assessment of an elbow or ankle needs an independent joint reference. This is the reason for exporting both source-image joints and a separate pitch location.
+
+\section{Model design and adaptation}
+\subsection{Model architecture and learned representations}
+Architecture research changes how image evidence is represented and converted into predictions. In pose estimation, OpenPose's part-association mechanism and HRNet's preservation of high-resolution features illustrate different responses to the problem of localising and grouping joints \parencite{cao2017paf,sun2019hrnet}. As outlined in \autoref{sec:selected-architectures}, such design choices affect where a pipeline can lose information: person selection, feature extraction, joint localisation or association.
+
+Subsequent approaches extend these choices. ViTPose combines a plain vision-transformer backbone with a lightweight heatmap decoder, demonstrating an alternative to specialised convolutional pose backbones \parencite{xu2022vitpose}. RTMO introduces dynamic coordinate classification within a one-stage pose estimator, using paired one-dimensional heatmaps and a corresponding training objective \parencite{lu2024rtmo}. These are interventions in learned representation and prediction, rather than external image filters. Developing such systems involves training the proposed components; applying a released checkpoint is a separate deployment decision.
+
+This literature establishes model design as an important route to improved pose estimation, but benchmark gains do not establish which design best handles distant football players. The present study samples different inference pathways through three existing models. It does not develop an architecture or claim that differences between its configured pipelines isolate architecture alone.
+
+\subsection{Fine-tuning and application-specific adaptation}
+A second established route is to initialise a model from pretrained weights and continue optimisation on a new task or domain. Fine-tuning can update selected layers or the whole network without changing its architecture. Yosinski and colleagues investigate how feature transfer depends on layer depth and source--target similarity \parencite{yosinski2014transfer}. Kornblith and colleagues compare fixed-feature transfer, fine-tuning and training from scratch across classification datasets, showing why architecture, prior training and adaptation procedure need to be considered together \parencite{kornblith2019transfer}. Their fixed-feature setting still trains a target classifier; it is not equivalent to running a completely unchanged predictor.
+
+Pose estimation follows this broader pretraining-and-adaptation pattern. ViTPose uses masked-image pretraining before supervised pose fine-tuning on annotated data \parencite{xu2022vitpose}. Image pretraining can therefore exploit data without keypoint labels, while the subsequent pose objective still uses such labels. Supervised football pose fine-tuning would likewise require suitable target supervision, which this thesis does not create. Jeong and colleagues study image preprocessing at the training stage for a YOLO detector \parencite{jeong2018training}. In the scouting experiment the filters operate after training, so each pose model sees different inputs with the same weights.
+
+Football research also explores adaptation with reduced manual supervision. Gadde and colleagues adapt selected YOLOv3-SPP components for player-box detection using pseudo-labels and manual reliability labels for representative clusters \parencite{gadde2022transductive}. This is evidence for domain-specific weight adaptation, although box supervision does not establish joint localisation. In sports pose estimation, Suzuki and colleagues fine-tune a monocular three-dimensional estimator using pseudo-labels derived from multiple camera views \parencite{suzuki2024pseudolabel}. Their approach avoids manually labelling target joints for training, but depends on multiview observations and calibration. Thus, the alternative to preprocessing is not limited to collecting a fully hand-labelled dataset: other adaptation routes exist, with different data and infrastructure requirements. They remain outside the present fixed-model experiments.
+
+\section{Preprocessing for pose and related detection tasks}
+A close precedent for this thesis is the low-resolution pose study by Hardy and colleagues \parencite{hardy2022srpose}. Their input comparisons apply bicubic enlargement and pretrained super-resolution methods before Faster R-CNN and HRNet models trained on standard COCO. They separately evaluate person detection, pose estimation with reference boxes, and the complete detection-to-pose pipeline. This separation matters because improved pose inference cannot compensate for an undetected person. Their findings support investigating super-resolution for low-resolution pose, but benefits vary with the method and person size. The experiment uses synthetically reduced COCO images and different super-resolution models, so it does not establish the effect of FSRCNN on native scouting footage.
+
+STAR-Pose takes a different approach to low-resolution video. It trains a temporal super-resolution model with pose supervision while keeping the downstream HRNet-W48 frozen \parencite{jin2026starpose}. This separates two choices that matter for deployment. A club can reuse an existing pose estimator and still need labelled data to train an enhancement model. Here the scaling factor and the pretrained FSRCNN weights are fixed for the enlargement condition.
+
+Other domains provide more direct tests of changing inputs around a fixed predictor. SAHI applies overlapping, resized image slices to existing detectors and merges their outputs \parencite{akyon2022sahi}. Its aerial-image experiments distinguish gains from slicing at inference from additional gains obtained through sliced fine-tuning. This is relevant to small players because a region can occupy more of a model input, although the reported task is bounding-box detection rather than skeletal pose. DeblurGAN similarly evaluates a pretrained YOLO detector on blurred and restored street images, reporting improvements in car-detection recall and F1 \parencite{kupyn2018deblurgan}. Its reference consists of visually checked detections on corresponding sharp images. It supports downstream evaluation of restoration, rather than transferring either its results or its reference protocol directly to football keypoints.
+
+In aerial inspection of electrical insulators, Ur Rahman and colleagues applied super-resolution and exposure correction to training imagery and fine-tuned YOLOv4 \parencite{rahman2021uav}. Their evaluation concerns this combination of data preparation and training. IA-YOLO learns image-processing parameters jointly with a detector for adverse imaging conditions \parencite{liu2022iayolo}. Its results concern the combined trained system, whereas this thesis compares predefined processing conditions around existing pose pipelines. Together, these studies show that input processing is an established research direction, but its effectiveness must be assessed at the intended downstream task and under the actual training and inference conditions.
+
+Other enhancement studies show why the evaluation target matters. Adaptive gamma methods report changes in brightness or visual quality \parencite{rahman2016gamma,cao2017gamma}. In contrast, the thermal pedestrian experiments of Karam et al. evaluated detection directly and found that enabling an SDK denoising stage reduced performance \parencite{karam2024pipeline}. DeblurGAN-v2 examines quality and speed using a learned restoration model \parencite{kupyn2019deblurganv2}. These outcomes motivate measuring keypoint or player outcomes after preprocessing. They do not predict the effect of a particular filter on a scouting camera.
+
+\paragraph{Position of this thesis.}
+\autoref{tab:intervention-routes} places the experimental choice among these alternatives. The pipeline integrates existing pose models with reversible image transformations, pitch calibration and a player-presence comparison. This allows different preparations of the same frame to yield records in the same image and pitch coordinate systems. The single-method comparisons in \autoref{sec:coco-preprocessing-results} inform the choice of input to this system. The football comparison asks whether a change brings previously missed players into those records and how many joints are returned for them.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Routes to adapting visual prediction. Training needs depend on the particular implementation; the routes can be combined.}
+\label{tab:intervention-routes}
+\begin{tabularx}{\textwidth}{@{}p{0.21\textwidth}XX@{}}
+\toprule
+Route & Main intervention & Relationship to this study \\
+\midrule
+Architecture design & Change feature extraction, prediction heads or association; train the resulting system. & Existing architectures provide contrasting baselines; no new architecture is trained. \\
+\addlinespace
+Fine-tuning & Adapt some or all pretrained weights using task supervision or suitable proxy targets. & Relevant alternative, requiring an additional adaptation experiment. \\
+\addlinespace
+Input processing & Transform images or select regions before inference; map and merge outputs where needed. & Main experimental intervention, with pose weights fixed. \\
+\addlinespace
+Joint enhancement and prediction & Learn input processing together with the downstream model. & Related literature, distinct from the fixed-model comparison. \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,40 @@
+% Adapted from the dbta thesis template; see TEMPLATE-LICENSE.txt and README.md.
+\documentclass[appendixprefix=true,BCOR=20mm,bibliography=totoc,DIV=11,
+ fontsize=11pt,headinclude=true,listof=totoc,numbers=noenddot,
+ open=any,paper=a4,parskip=half,twoside]{scrreprt}
+\input{preamble}
+\begin{document}
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{\stretch{1}}
+{\sffamily\large Master's thesis\par}
+\vspace{8mm}
+{\sffamily\bfseries\LARGE\raggedright\hyphenpenalty=10000
+Optimization of Visual Data\\
+Preprocessing for Robust Keypoint\\
+Detection in Single-Camera\\
+Football Scouting Feeds\par}
+\vspace*{\stretch{2}}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+\input{chapters/abstract}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/01-introduction}
+\input{chapters/02-background}
+\input{chapters/03-methods}
+\input{chapters/04-experiments}
+\input{chapters/05-results}
+\input{chapters/06-discussion}
+\input{chapters/07-related-work}
+\input{chapters/08-conclusion}
+\printbibliography[heading=bibintoc,title={References}]
+\appendix
+\input{tables/full-results}
+\input{provenance}
+\end{document}

@@ -1,0 +1,106 @@
+\begin{figure}[p]
+\centering
+\begingroup
+\linespread{1}\fontsize{9}{11}\selectfont
+\setlength{\parskip}{0pt}
+\setlength{\fboxsep}{3pt}
+\setlength{\fboxrule}{0.4pt}
+\newcommand{\pipelinestepbox}[3][black!2]{%
+  \fcolorbox{black!45}{#1}{%
+    \parbox[t]{\dimexpr#2-2\fboxsep-2\fboxrule\relax}{\centering #3}}}
+
+\pipelinestepbox{\linewidth}{%
+  \textbf{Original source inputs}\\[1pt]
+  Images, or decoded video frames with timestamps}
+\par
+\makebox[.486\linewidth]{\(\downarrow\)}\hfill
+\makebox[.486\linewidth]{\(\downarrow\)}
+\par
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox{\linewidth}{%
+    \textbf{A. Pose path --- implemented}\\[2pt]
+    Unchanged input, one filter or a chain\\
+    \(\downarrow\)\\
+    Immutable cached model inputs\\
+    \(\downarrow\)\\
+    Independent YOLO / OpenPose / HRNet\\
+    HRNet: detector and person crops\\
+    \(\downarrow\)\\
+    Restore source-frame pixels,\\
+    common COCO-17 representation\\
+    \(\downarrow\)\\
+    \textbf{A: raw prediction archive}}
+\end{minipage}\hfill
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox{\linewidth}{%
+    \textbf{B. Pitch path --- implemented}\\[2pt]
+    \textbf{Football only}\\
+    Independent pitch-landmark detector\\
+    on original source frames\\
+    (no pose preprocessing)\\
+    \(\downarrow\)\\
+    Validate and cache image-to-pitch\\
+    homography \(H\)\\
+    \(\downarrow\)\\
+    \textbf{B: cached pitch geometry}\\[2pt]
+    Describes the pitch plane,\\
+    not arbitrary body-joint positions}
+\end{minipage}
+\par\vspace{1mm}
+\(\downarrow\)\quad\textbf{Dataset-specific processing --- implemented}\quad\(\downarrow\)
+\par\vspace{1mm}
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox{\linewidth}{%
+    \textbf{COCO: raw archive A}\\[2pt]
+    Official COCO keypoint evaluation\\
+    with reference annotations\\[2pt]
+    No pitch geometry or pitch filter}
+\end{minipage}\hfill
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox{\linewidth}{%
+    \textbf{Football: archive A + geometry B}\\[2pt]
+    Cross-region duplicate handling\\
+    \(\downarrow\)\\
+    Map ground anchor with \(H\),\\
+    on-field region test\\
+    \(\downarrow\)\\
+    Separate on-pitch archive,\\
+    audit and player-location exports}
+\end{minipage}
+\par\vspace{2mm}
+\textbf{Image joints stay in pixels. Only the ground anchor maps to the pitch.}
+\par\vspace{2mm}
+\textbf{Football extensions --- implementation and evidence}
+\par\vspace{1mm}
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox[white]{\linewidth}{%
+    \textbf{Tracking matcher --- implemented}\\[2pt]
+    Independent tracking references;\\
+    common clock and pitch coordinates\\
+    \(\downarrow\)\\
+    Gated one-to-one assignment;\\
+    boundary and official exclusions\\
+    \(\downarrow\)\\
+    Correct / missed / hallucinated\\
+    occurrences, coverage and audits\\[2pt]
+    \textbf{Football validation pending}\\
+    No individual-joint correctness test}
+\end{minipage}\hfill
+\begin{minipage}[t]{.486\linewidth}
+  \pipelinestepbox[white]{\linewidth}{%
+    \textbf{Optional 3D path --- implemented}\\[2pt]
+    Temporal pose lifting from archive A\\
+    \(\downarrow\)\\
+    Pelvis-relative 3D joints;\\
+    support masks and skip audit\\
+    \(\downarrow\)\\
+    Qualitative viewer using predicted\\
+    pitch anchors and estimated camera\\[2pt]
+    \textbf{Reference joint evaluation pending}\\
+    Requires agreed joint, axis, unit,\\
+    time and player conventions}
+\end{minipage}
+\endgroup
+\caption[Pipeline and reference-evaluation boundaries]{The scouting pipeline joins restored image-space poses with pitch geometry from the original frame. The tracking matcher uses the location export covering all raw predictions. The viewer places inferred player-relative poses at their estimated pitch positions. In the separate COCO path, annotated image keypoints provide the reference.}
+\label{fig:implementation-paths}
+\end{figure}

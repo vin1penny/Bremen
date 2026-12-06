@@ -1,0 +1,39 @@
+\usepackage[T1]{fontenc}
+\usepackage{iftex}
+\ifPDFTeX\usepackage[utf8]{inputenc}\fi
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,array,tabularx}
+\usepackage{xcolor}
+\usepackage[onehalfspacing]{setspace}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{placeins}
+\usepackage{needspace}
+\usepackage{scrlayer-scrpage}
+\usepackage{csquotes}
+\usepackage[backend=bibtex,style=authoryear-comp,citestyle=authoryear,
+ giveninits=true,maxcitenames=2,maxbibnames=99,dashed=false,
+ uniquelist=false,uniquename=false,sorting=nyt,doi=true,isbn=false,url=true]{biblatex}
+\addbibresource{references.bib}
+% Audit notes remain in the source bibliography; keep them out of typeset entries.
+\AtEveryBibitem{\clearfield{note}}
+\AtBeginBibliography{\small\setstretch{1.05}\interlinepenalty=10000}
+\usepackage{xurl}
+\usepackage[unicode,hidelinks,bookmarksnumbered]{hyperref}
+\hypersetup{pdftitle={Optimization of Visual Data Preprocessing for Robust Keypoint Detection in Single-Camera Football Scouting Feeds},pdfsubject={Visual preprocessing for keypoint detection in football scouting feeds}}
+\newcommand{\NA}{\textemdash}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{2}
+\clubpenalty=10000
+\widowpenalty=10000
+\clearpairofpagestyles
+\ihead{\small Preprocessing for Robust Keypoint Detection}
+\ofoot*{\pagemark}
+\pagestyle{scrheadings}
+\KOMAoptions{DIV=last}

@@ -1,0 +1,22 @@
+\begin{small}
+\begin{longtable}{@{}p{.24\linewidth}p{.70\linewidth}@{}}
+\caption[Preprocessing conditions]{Conditions specified by the inspected COCO configuration. Each alternative is compared separately with unchanged input; these settings require confirmation against the remote run manifests.}\label{tab:conditions}\\
+\toprule Condition & Configured operation \\\midrule
+\endfirsthead
+\toprule Condition & Configured operation (continued) \\\midrule
+\endhead
+\bottomrule\endfoot
+Baseline & Unmodified image; empty preprocessing pipeline. \\[3pt]
+Bicubic resize & Scale $2\times$; rounded output dimensions and inverse coordinate scaling. \\[3pt]
+CLAHE & Lab lightness channel only; clip limit 2; $8\times8$ tile grid. \\[3pt]
+Gamma darken & Channel lookup with exponent $1/\gamma$, $\gamma=0.8$. \\[3pt]
+Gamma brighten & Same lookup with $\gamma=1.2$. \\[3pt]
+NLM denoising & OpenCV colored NLM; $h=h_{color}=7$; template/search windows 7/21. \\[3pt]
+Bilateral denoising & Diameter 7; color and spatial sigmas both 50. \\[3pt]
+Unsharp mask & Amount 0.75; Gaussian kernel $5\times5$; $\sigma=1$. \\[3pt]
+Motion deblur & Wiener-style inverse; fixed horizontal length-9 PSF; regularization 0.01. \\[3pt]
+FSRCNN & Learned $2\times$ enlargement through OpenCV DNN; runs on CPU. \\[3pt]
+Tiles & $2\times2$ grid; neighboring overlap approximately 10\% of nominal tile size. \\[3pt]
+Person crops & Detector boxes; 10\% padding on each side; minimum dimension 32 pixels. \\[3pt]
+\end{longtable}
+\end{small}

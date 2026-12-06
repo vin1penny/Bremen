@@ -1,0 +1,112 @@
+% CSV SHA-256: f2e6284535d3c106b15ce1ae806d6ff859ff7060bb7c1aef2f781dfeaa810cc0.
+\chapter{Experimental Design}
+\label{chap:experiments}
+
+\section{Study design and datasets}
+\label{sec:study-design}
+The experiment varies the input to the pose estimator while keeping the downstream coordinate and evaluation protocol fixed within each dataset. It first compares the unprocessed baselines, then individual transformations within each model. COCO provides a completed annotated reference for the individual methods. Scouting footage is the target for evaluating player coverage, spurious poses and returned joints. A smaller football experiment also tests whether combining operations helps beyond their individual effects. The tracking matcher is implemented, while verified synchronisation and scoring of the scouting footage remain outstanding.
+
+\subsection{Single-method comparisons}
+\paragraph{COCO as the reference comparison.}
+The inspected configuration targets COCO 2017 validation images and person-keypoint annotations. It compares unchanged input with eleven individual preprocessing alternatives across three pose pipelines. The supplied report lists 5,000 source images per row and 36 model--condition combinations, of which 32 completed and four failed. Listed image counts do not establish completed coverage for failed combinations. No jersey-colour or shaded-player composite condition is included in this screen. Existing annotations permit a keypoint-quality comparison using AP and recall, rather than only counting emitted predictions. Success here would support usefulness on the reference benchmark as well as any independently established football benefit, but would not demonstrate universal improvement across visual tasks.
+
+\paragraph{Scouting footage as the target setting.}
+The method choices follow the image conditions discussed in Chapter~\ref{chap:methods}. Enlargement and region-based processing address the few pixels available for distant players; brightness and contrast changes address weak cues in shaded or unevenly illuminated regions; deblurring addresses a possible loss of structure through motion. These motivations predict conditional benefits, rather than an improvement on every image. These same frames and model settings also serve as controls for the football combinations below.
+
+The proposed footage selection uses common sequences spanning relevant variation in player size, illumination, occlusion and movement. Selection should precede inspection of the compared methods' outputs. Exact matches, sequence durations and sampling intervals remain to be established. Tracking-supported player coverage and false-output counts, together with the completeness of returned keypoint sets, will assess the practical hypotheses; tracking agreement alone does not establish joint correctness.
+
+\paragraph{Controlled comparisons and interpretation.}
+Within each dataset, the intended design uses the same source images or frames for every condition and compares each with its own model's unchanged-input baseline. Weights and inference settings remain fixed within that comparison. Execution records are still needed to verify these controls for reported runs. Settings and detector dependencies differ between models and can also differ between COCO and football; the study compares configured pipelines rather than isolating architecture or dataset effects.
+
+A method with little COCO benefit but a reliable football improvement, particularly in the small-player or lighting conditions it targets, would be consistent with a setting-specific hypothesis. Benefits in both settings would support broader usefulness; neither pattern alone proves the proposed mechanism. Weak COCO results therefore do not automatically disqualify a football-motivated method, nor provide positive evidence for it. COCO keypoint AP and football player-presence or completeness measures are different outcomes: their numerical changes cannot be compared as the same detection rate. The hypotheses guide interpretation and further testing; they were not preregistered for the completed COCO screen.
+
+\subsection{Football combination experiment}
+\label{sec:football-combination-design}
+The single-method comparisons are the primary experiment. The additional shaded-player experiment varies whether each of three operations is present. Their order, settings and the source clip are fixed (\autoref{sec:shaded-chain}). Each of the eight rows in \autoref{tab:football-combinations} is configured for YOLO26x Pose, OpenPose BODY\_25 and HRNet-W32, giving 24 model--condition jobs. Each model sees the same decoded frames and uses the same pitch geometry across conditions. The design tests the effect of including a component in this order. Changing the order would be a different experiment.
+
+\begin{table}[htbp]
+\centering\small
+\caption[Football combination design]{Configured football conditions. Enabled operations run from left to right with the single-filter settings. A dash indicates that the operation is omitted.}
+\label{tab:football-combinations}
+\begin{tabular}{@{}lccc@{}}
+\toprule Condition & Gamma brighten & CLAHE & Unsharp mask \\
+\midrule
+Unchanged input & \NA & \NA & \NA \\
+Gamma alone & On & \NA & \NA \\
+CLAHE alone & \NA & On & \NA \\
+Unsharp masking alone & \NA & \NA & On \\
+Gamma then CLAHE & On & On & \NA \\
+Gamma then unsharp masking & On & \NA & On \\
+CLAHE then unsharp masking & \NA & On & On \\
+Full shaded-player chain & On & On & On \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For each model, the pairwise conditions can be compared both with their components alone and with the full chain. A separate three-condition configuration compares unchanged input, the full shaded-player chain and jersey-guided enhancement (green/white palette, strength 0.35) on the same clip. The baseline and full chain are shared conditions across the two designs. Neither a full-chain gain over baseline nor a jersey gain over CLAHE alone would identify the benefit of a single ingredient. In particular, isolating the colour mask would require the same lightness and chroma enhancement without palette selection. The configured combinations have no verified football pose scores in the available records.
+
+\section{Aligning scouting predictions with the tracking reference}
+\label{sec:reference-integration}
+The football reference gives a player's pitch position at a recorded time. The pose estimator gives joint locations in the image it receives. To compare the two, the protocol first undoes any crop, tile offset or enlargement so that keypoints and boxes return to the original image (\autoref{sec:restore-source}). A second mapping uses pitch landmarks detected in that original frame to project the skeleton's ground anchor into pitch metres (\autoref{sec:pitch-geometry}). For example, an ankle found in an enlarged tile must be scaled and translated back before applying the homography. Applying the homography to tile coordinates would place the anchor in the wrong part of the pitch even if the ankle prediction were exact. The pitch detector and the alignment convention are shared across input conditions. Thus an input filter changes the pose estimate while the field reference for that frame stays fixed.
+
+\paragraph{Reference alignment and eligibility.}
+The DFL importer reads timestamped positions and player identities for a selected game section, separating the ball and any supplied non-player tracks. The time mapping is $t_{\mathrm{ref}}=t_0+\alpha t_{\mathrm{video}}$, where $t_0$ is an explicitly supplied UTC origin and $\alpha$ is a configurable time scale, initially 1.0. Centred tracking coordinates are converted to the pitch's corner origin in metres using explicitly supplied axis directions. Before scoring, a shared, time-identifiable event in the video and match record can check the time origin, and visible pitch markings can check the projected axes and orientation. These checks must be independent of the method being scored. Tracking frame numbers are not assumed to be video frame indices. Positions are linearly interpolated only between samples at most 0.12\,s apart; no extrapolation extends a person's track.
+
+Each assessed frame requires the configured number of active tracked players, initially 22 including goalkeepers and players outside the camera view. Missing coverage makes the frame unevaluable; intervals with a different active-player count need the corresponding configuration. For scoring, reference players must be on the pitch and their ground positions must project into the source image through the inverse homography. This geometric field-of-view test does not determine whether another player occludes them. Missing or invalid pitch geometry, and fallback geometry unless explicitly enabled, also exclude a frame. Frames containing no detections remain in the source clock and can therefore contribute missed players.
+
+\paragraph{One-to-one matching with spatial tolerance.}
+For predicted position $\widehat{\mathbf q}_i$ and reference position $\mathbf q_j$, an assignment is allowed when
+\[
+d_{ij}=\lVert\widehat{\mathbf q}_i-\mathbf q_j\rVert_2\leq r,
+\qquad r=2\,\mathrm{m}\ \text{initially}.
+\]
+The assignment maximises the number of admissible one-to-one matches and then minimises their total distance. Each prediction and reference can participate at most once. Players and independently supplied officials or staff enter the same assignment, with a separately configurable non-player tolerance, also initially 2\,m. Thus proximity to a player does not automatically take priority over a closer official reference. Accepted prediction anchors are two ankles, one ankle or a bounding-box bottom centre; centroid fallbacks and failed projections are marked unevaluable. Excluding an unreliable prediction does not remove an otherwise eligible reference player from the missed-player count.
+
+The tolerance accommodates errors in pitch calibration, tracking positions and the difference between a predicted ground anchor and the tracking provider's position definition. It does not correct these errors or establish their magnitude. Too small a radius can reject genuine detections; too large a radius can accept an incorrect nearby pose. The 2\,m setting is an initial implementation choice, not a validated accuracy bound. Comparisons should use identical settings across models and preprocessing conditions, and examine sensitivity to plausible radii after checking alignment. Systematic time or coordinate errors require correction rather than a larger radius.
+
+\paragraph{Boundary and non-player exclusions.}
+A separate configurable 2\,m band extends on both sides of all four pitch boundaries. Matching is attempted before boundary exclusions: a slightly outside prediction can still match an interior player. Reference players within the inside band are excluded from the primary counts whether detected or missed; successful boundary matches are reported separately. This keeps the primary recall population independent of the model's detections. Unmatched predictions in the band are recorded as uncertain boundary cases, while predictions farther outside are excluded as outside-pitch detections. The policy reduces automatic misclassification of substitutes, coaches and assistant referees near the field edge, at the cost of excluding genuine boundary players.
+
+Predictions matched to known officials or staff, and remaining predictions within the non-player tolerance of their independently supplied positions, are excluded from player scoring. Names in match metadata alone cannot locate a referee. Without an appropriate reference track, an on-field referee can still enter the hallucination count; even with such tracks, nearby overlapping people may be indistinguishable by position. The report therefore records reference availability and exclusions rather than presenting the boundary rule as complete non-player recognition.
+
+\paragraph{Counts and their interpretation.}
+The primary outputs are correctly predicted players $C$, missed players $M$ and hallucinations $H$. Here $C$ counts one-to-one matches to eligible interior players, $M$ counts eligible interior references without a match, and $H$ counts remaining interior predictions after the stated exclusions. Duplicates removed by upstream overlap suppression are audited separately; residual duplicates can contribute to $H$. These are player-frame or prediction-frame occurrences, not unique people over a sequence. The reported ratios are
+\[
+\mathrm{Precision}=\frac{C}{C+H},\qquad
+\mathrm{Recall}=\frac{C}{C+M},\qquad
+h=\frac{H}{C+H}.
+\]
+The last ratio is the operational hallucination rate for the scored population; undefined denominators yield no value. These quantities measure spatial agreement under the chosen protocol, not keypoint accuracy or an independently verified count of imaginary people. Counts and ratios must be accompanied by evaluated-frame coverage, boundary exclusions, unreliable predictions and reference availability. Per-frame and per-person audit tables retain assignments, distances and exclusion reasons. The matcher is implemented, but no validated football comparison is established by implementation alone.
+
+\section{Metrics, missing outcomes and timing}
+\label{sec:metrics-timing}
+The football evaluation separates player coverage, unsupported pose predictions and the completeness of returned keypoint sets. These describe positional support for a player and the amount of returned pose information; neither establishes individual-joint accuracy. COCO supplies a separate annotated reference comparison, while processing time remains supplementary.
+
+\paragraph{Football player coverage and false outputs.}
+The counts $C$, $M$ and $H$ and their exclusions follow \autoref{sec:reference-integration}. Player coverage is the tracking-based recall $C/(C+M)$; precision and the operational hallucination rate assess positional support for scored predictions. Counts are pooled over assessed frames before calculating ratios, rather than averaging frame percentages. The units are player-frame or prediction-frame occurrences, not unique people. Baseline-relative changes are reported in percentage points alongside the counts; undefined denominators produce no value. Coverage does not require a complete skeleton.
+
+\paragraph{Completeness of returned keypoint sets.}
+Canonical records always contain seventeen slots. For each pose $i$ matched to an eligible player, the proposed completeness summary instead counts original two-dimensional joints meeting a fixed model-specific confidence threshold:
+\[
+k_i(\tau_m)=\sum_{j=1}^{17}
+\mathbf{1}\!\left[v_{ij}=1\ \land\ s_{ij}\geq\tau_m\right],
+\qquad \tau_m>0.
+\]
+Here $s_{ij}$ is the original joint confidence, and $v_{ij}$ indicates finite coordinates and confidence. The positive threshold excludes missing zero-confidence entries. This proposed output count admits finite out-of-image coordinates; it does not measure joint visibility. The planned report gives the mean and distribution of counts from zero to seventeen over matched poses, with an undefined mean if none are matched. Temporal filling and inferred joints from lifting do not increase the count.
+
+The threshold remains to be selected and must stay fixed across conditions for each model. Confidence scales need not be calibrated across models, so the count primarily supports within-model comparison. A higher mean among fewer, easier detected players need not represent improvement; completeness must accompany coverage. Required joints and a minimum count for usable output remain undecided, as do the approximately 70\% coverage and below-5\% hallucination aspirations.
+
+\paragraph{COCO reference performance.}
+For the COCO reference comparison, the primary descriptive outcome is the within-model change in keypoint AP:
+\[
+\Delta\mathrm{AP}=100\left(\mathrm{AP}_{\mathrm{method}}-\mathrm{AP}_{\mathrm{baseline}}\right).
+\]
+The source AP values are fractions; the resulting difference is in percentage points. AP at specified evaluation thresholds and average recall provide supplementary summaries. These annotation-based outcomes remain separate from football player-presence ratios and confidence-thresholded completeness. Their numerical changes are not interchangeable measures of detection improvement.
+
+\paragraph{Missing outcomes and evaluation coverage.}
+A valid football frame with no predictions contributes missed eligible players; missing tracking coverage or unusable geometry instead makes a frame unevaluable. Report assessed-frame coverage and exclusions alongside scores, using the same assessable frame population for baseline comparisons where possible and identifying availability differences. An unreliable prediction can still leave an eligible reference player missed. COCO likewise retains selected images with empty predictions. Failed combinations receive no estimated or zero score; listed source-image counts do not establish completed coverage.
+
+\paragraph{Processing time.}
+The COCO report separates preprocessing and model durations. Preprocessing includes input consumption and artifact writing, and is repeated across model rows because artifacts are shared; count it once per condition. Model time covers runner execution, including HRNet's detector unless shared crops bypass detection. These are not pure network latencies. Evaluation time and complete suite wall time are unavailable, preventing an end-to-end throughput claim.
+
+Timing comparisons depend on hardware, workload and cache state. For reused artifacts or predictions, cache-access time measures retrieval. The original processing duration, evaluation, pose lifting and viewer export are separate timing components.

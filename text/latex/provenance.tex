@@ -1,0 +1,25 @@
+\chapter{Evidence provenance}\label{app:provenance}
+\section{Inspected sources}
+The initial implementation inspection used Bremen commit
+{\small\nolinkurl{fc64014c3f15431453a3aed745c8e9955c40b92a}}.
+Static inspection does not establish which source, packages, weights or settings executed the reported remote experiment.
+
+The implementation of tracking, pose lifting and visualisation described in \autoref{sec:processing-architecture} and \autoref{sec:reference-integration} was inspected on 1 December 2026 in the working tree based on
+{\small\nolinkurl{e4791038a3b8deb8ea40a55771bb6e10aa1af603}}.
+Tracking, lifting and viewer additions were uncommitted; this base commit alone does not identify them. The viewer demonstration is synthetic. No validated real-football 3D comparison is reported.
+
+The aggregate source file is \texttt{coco-preprocessing-comparison.csv}, with SHA-256
+\begin{quote}\small\nolinkurl{f2e6284535d3c106b15ce1ae806d6ff859ff7060bb7c1aef2f781dfeaa810cc0}.\end{quote}
+The supplied run identifier is \nolinkurl{20261111T140513Z-e7a5d8dd}. The CSV contains 36 unique combinations, 32 complete and four failed, with all complete baseline differences arithmetically checked. Remote run manifests and per-image predictions were unavailable for this comparison.
+
+The separate jersey preview metadata reports frames 0, 260, 520 and 781 at $1920\times1080$ pixels and no models run. Its SHA-256 is
+\begin{quote}\small\nolinkurl{1daa71a2a07db7fcf6dd2e5bf66bd3a35f822c321ea856337e1b833b3812bcbc}.\end{quote}
+The November COCO screen is distinct from historical football prediction-count reports. No count is treated as annotated pose accuracy.
+
+\section{Template and authorship}
+The supplied template is the public dbta thesis template at
+\url{https://git.tu-berlin.de/dbta/templates/Thesis_template}, pinned for inspection to commit
+\begin{quote}\small\nolinkurl{fa1f1f2576ae51eb060e98b23054af9928891479}.\end{quote}
+The thesis layout adapts this template. The source project includes its BSD two-clause license.
+
+Specialist assistance contributed to preparing the manuscript. The external models and software are credited to their respective authors.
