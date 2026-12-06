@@ -21,7 +21,7 @@ metadata:
     shadow_notes: null            # observed shade location and changes during clip
 
 # Components use the same settings as the existing single-step screening suite.
-# Five conditions x three models = 15 jobs. YAML order is processing order.
+# Eight subsets of the three filters, each in the same order, across three models.
 methods:
   - name: baseline
   - name: gamma-brighten
@@ -36,6 +36,12 @@ methods:
     processor: &unsharp
       type: unsharp_mask
       params: {kernel_size: 5, sigma: 1.0, amount: 0.75}
+  - name: gamma-clahe
+    processors: [*gamma, *clahe]
+  - name: gamma-unsharp
+    processors: [*gamma, *unsharp]
+  - name: clahe-unsharp
+    processors: [*clahe, *unsharp]
   - name: shaded-players
     processors:
       - *gamma

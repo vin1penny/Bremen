@@ -39,10 +39,17 @@ def _local_suite(tmp_path: Path, tiny_video: Path) -> Path:
 
 def test_shaded_suite_matches_component_controls_and_preserves_protocol():
     suite, configs = expand_screening(SHADED_SUITE, device=4)
-    assert list(configs) == ["baseline", "gamma-brighten", "clahe", "unsharp", "shaded-players"]
-    assert sum(len(config.models) for config in configs.values()) == 15
+    assert list(configs) == [
+        "baseline", "gamma-brighten", "clahe", "unsharp",
+        "gamma-clahe", "gamma-unsharp", "clahe-unsharp", "shaded-players",
+    ]
+    assert sum(len(config.models) for config in configs.values()) == 24
     chain = configs["shaded-players"].processors
     assert [spec.type for spec in chain] == ["gamma", "clahe", "unsharp_mask"]
+    gamma, clahe, unsharp = chain
+    assert configs["gamma-clahe"].processors == [gamma, clahe]
+    assert configs["gamma-unsharp"].processors == [gamma, unsharp]
+    assert configs["clahe-unsharp"].processors == [clahe, unsharp]
     original = expand_screening(REPOSITORY / "configs/lyra-preprocessing-screen.yaml", device=4)[1]
     for spec, name in zip(chain, ["gamma-brighten", "clahe", "unsharp"]):
         assert spec == configs[name].processors[0] == original[name].processors[0]
@@ -142,7 +149,7 @@ def test_chain_screening_runs_and_records_order_geometry_and_metadata(tmp_path, 
     report_path = run_screening(path, device=0, progress=lambda _: None)
     report = json.loads(report_path.read_text())
     assert report["success"] and report["source_frame_count"] == 6
-    assert len(report["conditions"]) == 5
+    assert len(report["conditions"]) == 8
     assert all(row["status"] == "COMPLETE" and row["raw_records"] == 6 for row in report["comparison"])
     summary = report["conditions"][-1]["summary"]
     assert set(summary["preprocessing_stage_timings"]) == {"00-gamma", "01-clahe", "02-unsharp_mask"}

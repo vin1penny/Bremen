@@ -1,9 +1,10 @@
 # Shaded-player enhancement experiment
 
-The `shaded-players` condition applies **gamma brightening → CLAHE → unsharp
-masking** before pose inference. It is one composite condition consisting of three
-ordered processors. It processes the entire frame, including sunlit regions; it
-does not detect shadows or select individual players.
+After the single-method screen, the football experiments test whether combining
+filters helps with a specific difficulty in the scouting feed. For players whose
+limbs are hard to distinguish from grass in shade, the `shaded-players` condition
+applies **gamma brightening → CLAHE → unsharp masking** to the whole frame before
+pose inference. The three filters run in order only when this condition is selected.
 
 ## Mechanism and hypothesis
 
@@ -25,12 +26,13 @@ There is no new trained model, checkpoint or dependency for this condition.
 
 ## Comparison and execution
 
-[The example suite](../configs/lyra-shaded-players.example.yaml) compares baseline,
-gamma alone, CLAHE alone, unsharp alone and the combined condition across the same
-three models: **15 model jobs**. The settings match the existing single-step
-suite, making the component comparisons interpretable. This is an initial
-comparison, not a full factorial analysis: it does not isolate every pairwise
-interaction or establish an optimal order.
+[The example suite](../configs/lyra-shaded-players.example.yaml) compares unchanged
+input, each filter alone, the three pairs (gamma → CLAHE, gamma → unsharp and
+CLAHE → unsharp), and the full chain. These eight conditions use the same three
+models, for **24 configured model jobs**. Each pair uses the settings and order
+of the full chain. For example, comparing gamma → CLAHE with the full chain
+measures what sharpening adds after both brightness and contrast adjustment.
+The design varies which filters are enabled and holds their order fixed.
 
 On Lyra, after checking the base configuration and reserving the physical GPU,
 replace `N` with that GPU's index:

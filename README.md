@@ -60,20 +60,23 @@ PYTHONPATH=src pytest -q
 
 Copy [configs/server-three-models.yaml](./configs/server-three-models.yaml) and edit its input, model checkpoints, commands, processors, and GPU IDs. Processor order in YAML is execution order. Currently registered steps are `identity`, `resize`, `clahe`, `jersey_color_enhance`, `gamma`, `nlm_denoise`, `bilateral_denoise`, `unsharp_mask`, `motion_deblur`, `super_resolution`, `tile`, and `crop`. A processor implements one small interface, so another OpenCV operation can be added without changing video ingestion, caching, runners, or output validation.
 
+After the individual filters, the football experiments introduce two combined
+methods. Each counts as one condition at the chosen settings.
+
 For known match kit colors, the optional
 [jersey-color processor](./docs/jersey-color-preprocessing.md) selectively enhances
 local contrast and chroma before inference. Its separate
 [example suite](./configs/lyra-jersey-colors.example.yaml) compares baseline, mild
 and moderate enhancement across all three models. Its palette is left empty;
 add samples from the match footage under `metadata.jersey_colors` when ready.
-This is one composite method with internal CLAHE; it needs no separate CLAHE
-stage. The example also enables four matched input/mask/enhanced diagnostic
+One processor blends the CLAHE and chroma adjustments according to each pixel's
+similarity to the kit palette. The example also enables four matched input/mask/enhanced diagnostic
 samples, exported independently of model inputs and linked from run summaries.
 
-The [shaded-player suite](./configs/lyra-shaded-players.example.yaml) tests gamma
-brightening → CLAHE → unsharp masking against the baseline and each component
-alone (five conditions, 15 model jobs). This is full-frame enhancement motivated
-by shaded players; it does not automatically locate shade. Optional weather and
+The [shaded-player suite](./configs/lyra-shaded-players.example.yaml)
+compares unchanged footage, each filter alone, each ordered pair, and the full
+gamma brightening → CLAHE → unsharp masking chain (eight conditions, 24 model jobs). The combination targets weak
+player outlines in shade and processes the whole frame. Optional weather and
 camera metadata are saved as context. See the
 [method and execution notes](./docs/shaded-player-preprocessing.md) for settings,
 commands and evaluation limits. Football screening accepts ordered `processors`

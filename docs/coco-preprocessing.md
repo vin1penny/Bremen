@@ -7,24 +7,21 @@ baseline, resize x2, CLAHE, gamma darken, gamma brighten, NLM denoise,
 bilateral denoise, unsharp mask, motion deblur, FSRCNN super-resolution x2,
 2×2 overlapping tiles, and learned person crops. This is 36 model/condition jobs.
 
-## Get the experiment branch
+## Set up the experiment on Lyra
 
-In the **connected Lyra terminal**, fetch and switch to the experiment branch:
+From the connected Lyra terminal, update the checkout and install the evaluation dependencies:
 
 ```bash
 cd /home/vincent/projects/Bremen
-git fetch origin codex/coco-preprocessing-screen
-git switch -c codex/coco-preprocessing-screen FETCH_HEAD
+git fetch origin main:refs/remotes/origin/main
+git switch main
+git merge --ff-only origin/main
 source .venv/bin/activate
 export PYTHONPATH="$PWD/src"
 python -m pip install -r requirements/evaluation.txt
 ```
 
-If Git reports conflicting local changes, stop and inspect them; do not reset
-the server checkout or force the switch. If the previous patch was already
-applied, keep that work until it has been compared with the branch.
-The explicit fetch also works with Lyra's older single-branch clone. For later
-updates while on this branch, run `git pull --ff-only origin codex/coco-preprocessing-screen`.
+If Git reports conflicting local changes, inspect them before continuing.
 
 The existing host orchestrator dependencies and all three Docker images are
 required. The launcher downloads the new COCO detector `yolo11x.pt` from the
