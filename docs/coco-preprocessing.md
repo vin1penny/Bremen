@@ -2,10 +2,10 @@
 
 Reserve one physical GPU in the university semaphore before running inference.
 The suite contains YOLO26x Pose, OpenPose BODY_25 and HRNet-W32, each evaluated
-on the same 5,000 COCO val2017 images under twelve conditions:
+on the same 5,000 COCO val2017 images under eleven conditions:
 baseline, resize x2, CLAHE, gamma darken, gamma brighten, NLM denoise,
 bilateral denoise, unsharp mask, motion deblur, FSRCNN super-resolution x2,
-2×2 overlapping tiles, and learned person crops. This is 36 model/condition jobs.
+and 2×2 overlapping tiles. This is 33 model/condition jobs.
 
 ## Set up the experiment on Lyra
 
@@ -39,7 +39,7 @@ tmux new-session -s coco-preprocessing \
 ```
 
 The launcher checks that GPU 0 is still idle, validates assets and Docker images,
-then runs all 36 combinations on a 20-image smoke subset. Only if all succeed
+then runs all 33 combinations on a 20-image smoke subset. Only if all succeed
 does it start the full dataset. Jobs run sequentially on the reserved GPU.
 Detach with **Ctrl+B, then D**; reconnect with:
 
@@ -79,17 +79,16 @@ change the GPU/config/code halfway through a suite and call it the same run.
 This is a controlled preprocessing ablation, not a claim to reproduce published
 model scores. All methods use the same sorted image IDs and model settings.
 Preprocessing transforms are inverted by the model runners, and COCO scores
-are computed in original-image coordinates. Images without crops/predictions
+are computed in original-image coordinates. Images without predictions
 remain in the evaluation. There is no football pitch filter or tracking across
 independent images.
 
-HRNet needs person boxes. It uses the same COCO-pretrained YOLO11x detector as
-the crop condition (person class 0, confidence 0.3, image size 640, padding 0.1,
-minimum crop size 32); shared person crops bypass its detector. Detection misses
+HRNet needs person boxes. Its COCO-pretrained YOLO11x detector supplies the boxes (person class 0, confidence 0.3, image size 640, padding 0.1,
+minimum crop size 32). Detection misses
 therefore count against HRNet's end-to-end score. Detector wall time is included
-in HRNet model time; shared crop generation is recorded as preprocessing time.
+in HRNet model time.
 
-Predictions retain each runner's native person score. For tile/crop conditions,
+Predictions retain each runner's native person score. For tiled inputs,
 cross-region bounding-box NMS at IoU 0.5 removes duplicate detections from
 different regions; predictions from the same region are retained. Standard
 COCO OKS evaluation uses maxDets=20. AP/AR are recorded on a 0–1 scale,

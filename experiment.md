@@ -35,9 +35,7 @@ Rerun the single-step suite into its new timestamped result directory. Lossless
 preprocessing artifacts may be reused; the screen runs fresh person-pose jobs,
 new pitch decisions and newly rendered videos. Previous results/weights remain
 intact and must not be mixed into this baseline. Do not delete caches manually:
-checkpoint content/settings determine geometry identity. The previous crop
-OpenPose failure, zero YOLO crop yield and near-zero HRNet tile yield are separate
-issues; changing the pitch model does not by itself fix those raw-pose results.
+checkpoint content/settings determine geometry identity. The earlier near-zero HRNet tile yield requires separate investigation.
 The two `lyra-pitch-weights-*.yaml` files intentionally retain retired weights as
 historical reproduction configs and are not production entry points.
 
@@ -61,8 +59,7 @@ production decision; the validation discrepancy has not been explained away.
 It is an auxiliary geometry model, not one of the compared person-pose models.
 It runs on the original video frames under the same checkpoint and settings for
 every compared pose model and preprocessing condition. There is **no need to
-retrain the pitch model** for the YOLO26 person-pose migration. Learned cropping
-is separate again: it needs a validated player-detector checkpoint before use.
+retrain the pitch model** for the YOLO26 person-pose migration.
 OpenPose and HRNet remain independent model families.
 The pitch-weight comparison YAML files remain historical checks of earlier weights.
 
@@ -169,8 +166,7 @@ YOLO26 reference: [Ultralytics pose documentation](https://docs.ultralytics.com/
 
 Find the preprocessing pipeline that produces the best human-pose estimates from
 wide-angle football video. We compare pipelines, not only isolated model accuracy.
-An improvement in player detection or crop quality therefore counts as a pipeline
-benefit.
+The comparison measures how each input method affects player detections and keypoints.
 
 ## Fixed experiment flow
 
@@ -356,7 +352,7 @@ Mapping uses the same projective principle as `sports/common/view.py` and
 `[u, v, w] = H_frame @ [image_x, image_y, 1]`, then
 `pitch_x_m = (u/w)/100`, `pitch_y_m = (v/w)/100`.
 Our cached homography outputs centimetres, hence the division by 100. Canonical
-predictions already reverse resize/tile/crop transforms into **original-frame
+predictions already reverse resize and tile transforms into **original-frame
 pixels**; do not rescale them to/from the pitch model's 640 input again.
 
 | Export | Rows / meaning |
@@ -486,30 +482,7 @@ This first comparison uses models that can process multi-person regions directly
 It determines whether tiling is useful before adding it to more expensive combined
 pipelines.
 
-### 3. Shared learned-crop comparison
-
-A trained football player detector and tracker generates bounding boxes once for a
-pipeline. Those boxes are converted into a lossless crop artifact. All three pose
-models receive exactly the same crops:
-
-```text
-processed frame -> detector/tracker -> shared player crops
-                                      -> YOLO Pose
-                                      -> HRNet-W32
-                                      -> OpenPose
-```
-
-HRNet uses its top-down structure correctly because each input contains one bounded
-person. YOLO Pose and OpenPose also receive the same crops, so any benefit from learned
-cropping is applied equally. The detector/tracker checkpoint, threshold, classes,
-padding, and tracking settings are part of the pipeline configuration and provenance.
-
-Tiling and learned cropping are kept separate in the first screening runs. If tiling
-is beneficial, tiled detector results will be projected to the source frame, duplicate
-boxes fused, and temporal tracking applied before the common crop artifact is created.
-We do not treat sequential per-tile tracker calls as independent video frames.
-
-### 4. Single-step preprocessing screening
+### 3. Single-step preprocessing screening
 
 Run `screen-preprocessing configs/lyra-preprocessing-screen.yaml --device GPU_ID`.
 The suite uses `lyra-preprocessing-base.yaml` for the shared input, pose models,
@@ -528,9 +501,8 @@ experiment YAML: baseline has no processors; every other condition has exactly o
 | Motion deblur | Wiener deconvolution, horizontal length-9 PSF, NSR 0.01 |
 | Super-resolution | Pinned FSRCNN x2 checkpoint through OpenCV |
 | Deterministic tiling | 2 × 2 regions, 10% overlap |
-| Learned tracked cropping | Shared football-detector/ByteTrack crops, 10% padding |
 
-This is **12 conditions × 3 models = 36 model jobs**: YOLO26 Pose, OpenPose and
+This is **11 conditions × 3 models = 33 model jobs**: YOLO26 Pose, OpenPose and
 HRNet-W32, run serially. Identity is represented by the unchanged baseline.
 Segmentation, grayscale and dual-illumination estimation are not implemented
 experimental conditions. Validate the HRNet container on Lyra before a full screen.
@@ -546,19 +518,8 @@ keypoint weights; its separate standard HRNet checkpoint remains necessary.
 
 This mandatory adapter is constant within HRNet's comparisons, not an extra
 candidate enhancement. Its baseline is detector + HRNet on unenhanced frames;
-compare each family to its own baseline. In the explicit shared-crop condition,
-all three models reuse the common crops and HRNet does not detect again. The
-internal HRNet adapter does not advance ByteTrack separately for each tile; the
-shared crop condition retains its existing once-per-video-frame tracking.
+compare each family to its own baseline. The football detector selects goalkeepers (1), players (2) and referees (3).
 Cross-family comparisons must state these different full-frame input protocols.
-
-The supplied crop detector's class map was checked: ball 0, goalkeeper 1,
-player 2, referee 3. Cropping uses [1, 2, 3], not the ball. Its checkpoint,
-1920-pixel inference size, confidence and tracker settings are fixed and archived;
-cropping is a separate detector-assisted condition, not fine-tuning either pose model.
-Crops in the shared-crop condition are generated once and shared by all three pose
-runners. Host detector VRAM is released before the pose containers start. HRNet's
-internal detector, when needed, runs inside its own container.
 
 Super-resolution uses [FSRCNN's published OpenCV-compatible weights](https://github.com/Saafke/FSRCNN_Tensorflow)
 at revision `6a4812c4ef1c4f5947d79beafa32a05a6eb4a94d`, SHA-256
@@ -574,7 +535,7 @@ Deblurring assumes the specified motion direction/kernel; it does not estimate
 camera motion. Denoising or sharpening can remove useful detail or introduce
 artifacts. These are reproducible starting parameters, not presumed improvements.
 
-The command sets all model/pitch/crop GPU IDs, checks selected assets and Docker
+The command sets all model and pitch GPU IDs, checks selected assets and Docker
 images before starting, and always includes the same-model baseline. Use repeated
 `--method` or `--model` flags for a smaller screen. Missing assets are errors,
 not silently skipped methods. See [server.md](server.md) for asset upload/download,
@@ -677,7 +638,7 @@ base contains three models and therefore produces three job directories per cond
 
 Every tracked Lyra configuration enables `video_output`. The renderer reconstructs
 the cached processed packets at the original video resolution, averages overlapping
-tiles, and then overlays predictions in original-frame coordinates. Tile or crop
+tiles, and then overlays predictions in original-frame coordinates. Tile
 boundaries are drawn in gray. With pitch filtering enabled, on-pitch poses are green,
 outside-pitch poses red, cross-tile duplicates gray, and unavailable classifications
 yellow. The cyan polygon shows the accepted frame-specific pitch region. The upper-left
@@ -760,12 +721,11 @@ tile records must be deduplicated before being compared with ground truth.
 1. Use the same source frames and timestamps.
 2. Change only the factor named by the comparison.
 3. Keep model weights and inference parameters fixed within an ablation.
-4. Reuse one shared crop artifact across models in learned-crop comparisons.
-5. Map every prediction back to original-video coordinates.
-6. Report missing detections, including zero-record runs; do not discard them.
-7. Record preprocessing, model, and end-to-end runtime separately.
-8. Reserve GPUs according to the Lyra semaphore and record the physical device IDs.
-9. Keep the pitch checkpoint and filter thresholds fixed within every comparison.
+4. Map every prediction back to original-video coordinates.
+5. Report missing detections, including zero-record runs; do not discard them.
+6. Record preprocessing, model, and end-to-end runtime separately.
+7. Reserve GPUs according to the Lyra semaphore and record the physical device IDs.
+8. Keep the pitch checkpoint and filter thresholds fixed within every comparison.
 
 ## Code map
 
@@ -775,7 +735,6 @@ tile records must be deduplicated before being compared with ground truth.
 - `configs/lyra-preprocessing-screen.yaml`: all single-factor conditions; the adjacent
   `lyra-preprocessing-base.yaml` holds shared model and pitch settings.
 - `src/football_pose/preprocessing/tiling.py`: deterministic tile generation.
-- `src/football_pose/preprocessing/cropping.py`: learned detection, tracking, and crops.
 - `src/football_pose/artifacts.py`: immutable lossless inputs shared by the models.
 - `src/football_pose/pitch_filter.py`: cached pitch geometry, cross-tile deduplication,
   ground-point classification, and filtered archives.
@@ -789,7 +748,7 @@ tile records must be deduplicated before being compared with ground truth.
   saved-result joins, estimated camera orientation, grounding and offline replay.
 - `runners/`: isolated YOLO Pose, HRNet-W32, and OpenPose adapters.
 - `src/football_pose/hrnet_input.py`: existing YOLO player detector → person crops
-  for HRNet, with automatic reuse of shared person-crop artifacts.
+  for HRNet.
 - `experiment-output/` or the configured server results directory: manifests, logs,
   JSONL, and Parquet results.
 

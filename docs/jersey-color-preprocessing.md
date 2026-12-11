@@ -206,5 +206,5 @@ pose references. Choose palette/tuning on separate calibration frames rather
 than the evaluation set.
 
 This match-specific processor is opt-in. The generic football and COCO suites
-retain their original twelve conditions. No new packages or model retraining
+each contain eleven conditions. No new packages or model retraining
 are required.

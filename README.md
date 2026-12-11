@@ -12,7 +12,7 @@ remain YOLO26, OpenPose and HRNet, and COCO evaluation has no pitch filtering.
 
 The repository now includes a configuration-driven pipeline for the master-thesis experiments. It accepts any PyAV-readable video (MP4, MOV, MKV, and similar), applies an ordered list of interchangeable preprocessing steps, caches the processed frames losslessly, and runs isolated pose-model commands. Every runner writes the same validated COCO-17 schema in original-video coordinates; the durable result is a Zstandard-compressed Parquet archive plus provenance.
 
-The server schedule is **stage-serial and GPU-parallel**: models run in YAML order (the default screen uses YOLO26, OpenPose, then HRNet), each using its configured GPUs. Frame/crop indices are deterministically sharded across those GPUs and merged afterward. If any shard reports a CUDA OOM, the whole model attempt is restarted with half the batch size.
+The server schedule is **stage-serial and GPU-parallel**: models run in YAML order (the default screen uses YOLO26, OpenPose, then HRNet), each using its configured GPUs. Frame and tile indices are deterministically sharded across those GPUs and merged afterward. If any shard reports a CUDA OOM, the whole model attempt is restarted with half the batch size.
 
 An optional final [tracking evaluation](./docs/tracking-evaluation.md) matches pose
 ground positions against DFL player tracks. It reports correctly predicted and
@@ -58,7 +58,7 @@ PYTHONPATH=src pytest -q
 
 ### Defining experiments
 
-Copy [configs/server-three-models.yaml](./configs/server-three-models.yaml) and edit its input, model checkpoints, commands, processors, and GPU IDs. Processor order in YAML is execution order. Currently registered steps are `identity`, `resize`, `clahe`, `jersey_color_enhance`, `gamma`, `nlm_denoise`, `bilateral_denoise`, `unsharp_mask`, `motion_deblur`, `super_resolution`, `tile`, and `crop`. A processor implements one small interface, so another OpenCV operation can be added without changing video ingestion, caching, runners, or output validation.
+Copy [configs/server-three-models.yaml](./configs/server-three-models.yaml) and edit its input, model checkpoints, commands, processors, and GPU IDs. Processor order in YAML is execution order. Currently registered steps are `identity`, `resize`, `clahe`, `jersey_color_enhance`, `gamma`, `nlm_denoise`, `bilateral_denoise`, `unsharp_mask`, `motion_deblur`, `super_resolution`, and `tile`. A processor implements one small interface, so another OpenCV operation can be added without changing video ingestion, caching, runners, or output validation.
 
 After the individual filters, the football experiments introduce two combined
 methods. Each counts as one condition at the chosen settings.
@@ -96,7 +96,7 @@ For the YOLO26/OpenPose/HRNet **single-step comparison**, use
 It runs an unchanged baseline plus each processing condition, saves expanded YAML,
 predictions and videos, and automatically writes baseline-relative CSV/Markdown
 yield and runtime tables. HRNet uses our stored YOLO player detector for boxes and
-its own HRNet pose checkpoint for joints, reusing shared person crops when present.
+its own HRNet pose checkpoint for joints.
 See [server.md](./server.md) for required assets, container validation, GPU selection
 and tmux commands. Before running, check the
 selected reserved physical GPU (example 0):
@@ -106,8 +106,8 @@ python -m football_pose screen-preprocessing configs/lyra-preprocessing-screen.y
 python -m football_pose screen-preprocessing configs/lyra-preprocessing-screen.yaml --device 0
 ```
 
-All twelve conditions use the same model/pitch settings; the default suite runs
-36 model jobs. This measures yield/runtime, not football pose accuracy without
+All eleven conditions use the same model/pitch settings; the default suite runs
+33 model jobs. This measures yield/runtime, not football pose accuracy without
 ground truth. HRNet's baseline includes its mandatory YOLO detector; model wall
 time includes that input-adapter cost.
 
@@ -123,7 +123,7 @@ docker build -f containers/Dockerfile.openpose -t football-pose-openpose .
 
 `runners/container-runner.sh` forwards the orchestrator's per-shard GPU assignment and mounts the repository at the same absolute path inside each container. The exact runtime command remains YAML data, so a server may instead point it at a model-specific virtual environment, Apptainer wrapper, or scheduler command.
 
-The concise [experiment guideline](./experiment.md) defines the baseline, deterministic-tiling ablation, shared learned-crop comparison, and fairness rules. The [results overview](./results-overview/README.md) explains how to generate a baseline-relative table automatically from completed runs. See [docs/architecture.md](./docs/architecture.md) for data contracts, extension points, recovery behavior, and the server layout. The step-by-step [Lyra server runbook](./server.md) records the connection details, repository and storage locations, safe tests, GPU policy, and full-run procedure. Metric calculation is deliberately left downstream of the validated Parquet archives and is recorded in [TODOS.md](./TODOS.md) until the DFL/Werder ground-truth format and synchronization are fixed.
+The concise [experiment guideline](./experiment.md) defines the baseline, deterministic-tiling ablation and fairness rules. The [results overview](./results-overview/README.md) explains how to generate a baseline-relative table automatically from completed runs. See [docs/architecture.md](./docs/architecture.md) for data contracts, extension points, recovery behavior, and the server layout. The step-by-step [Lyra server runbook](./server.md) records the connection details, repository and storage locations, safe tests, GPU policy, and full-run procedure. Metric calculation is deliberately left downstream of the validated Parquet archives and is recorded in [TODOS.md](./TODOS.md) until the DFL/Werder ground-truth format and synchronization are fixed.
 
 
 ### Table of Contents
