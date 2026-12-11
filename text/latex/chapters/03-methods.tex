@@ -2,263 +2,207 @@
 % Reference integration updated 2026-12-01 from the working tree based on e4791038a3b8deb8ea40a55771bb6e10aa1af603; additions are uncommitted.
 \chapter{Methods and System Implementation}
 \label{chap:methods}
-
-\section{From scouting frames to pitch-referenced poses}
 \label{sec:processing-architecture}
-A scouting frame enters the pipeline along two paths (\autoref{fig:implementation-paths}). On the pose path, an optional image transformation precedes one of three pretrained estimators. Whatever the input size or crop, its predictions return to the pixels of the original frame. On the pitch path, a separate detector locates pitch markings in that same original frame. The paths meet during postprocessing. Each skeleton keeps its image-space joint coordinates and receives, where calibration permits, a ground-position estimate in pitch metres. The joint coordinates describe how the body appears in the image. The ground position estimates where the player stands on the field. The latter can be compared with tracking, while the former can be inspected against the video or passed to a pose lifter.
 
-\paragraph{Proposed configuration for scouting footage.}
-Unchanged frames are the starting point. On COCO, only three of 29 completed single-method comparisons exceeded the corresponding model's baseline (\autoref{sec:coco-preprocessing-results}). For distant players, bicubic enlargement with HRNet is the first alternative to compare on the same frames. It gave a similar benchmark result to learned enlargement and cost less to prepare (\autoref{sec:cost-football-evidence}). The combination experiment in \autoref{sec:football-combination-design} addresses a different problem, weak contrast in shade. A filter would be retained for a recording condition if it helps recover eligible players or their joints at an acceptable false-output rate. Until those football measurements are available, the pipeline keeps this stage selectable. Restoring source coordinates and estimating pitch geometry are needed for pitch-referenced output under every input choice.
-
-\subsection{Inputs, cached processing and model execution}
-Benchmark images and decoded football frames enter an ordered preprocessing pipeline. Each internal frame packet carries the image, source-frame index, presentation timestamp, original dimensions, optional region identifiers and a geometric transform. An operation may produce one output image, several tiles or crops, or no crop when its detector finds no eligible person. The number of model inputs can therefore differ from the number of source frames.
-
-Processed inputs are stored in a reusable cache identified by the source content, processing configuration, preprocessing implementation and referenced processor-checkpoint fingerprints. Pose-job identity additionally includes the relevant model checkpoints and runner implementation. The framework uses lossless video for suitable constant-size sequences and lossless image shards for region-based or variable-size inputs. Sidecar metadata preserves frame identity, timestamps and transforms. Each selected model reads the same processed inputs for a condition; model runs are separate rather than passing predictions from one pose model to another. This makes preprocessing reusable across the model comparison.
-
-The adapters standardise YOLO26x Pose, OpenPose BODY\_25 and HRNet-W32 outputs into seventeen COCO keypoints with confidence values, person and source identifiers, bounding boxes and timestamps. OpenPose's relevant BODY\_25 entries are mapped to this common schema. HRNet includes a person-detection stage before pose estimation, except where shared person crops already provide its inputs. The configured detector is YOLO11x for COCO and a separate trained football detector for scouting footage.
-
-Configured network dimensions also matter. YOLO uses input-size settings of 640 for COCO and 1920 for football; OpenPose uses \texttt{-1x368} and \texttt{1920x1088}, respectively. The HRNet pose configuration uses width 192 and height 256 in both cases, following a top-down affine transform \parencite{mmpose132hrnet}. Enlarging an input during preprocessing therefore does not itself enlarge a network's configured input. These settings describe the inspected configuration; identifying the exact executed settings remains part of run provenance.
+To generate robust keypoint detections on the tactiacl scouting feed, the footage is passed as the input, after which that footage is prepared using preprocessing methods, then one of the models is used to estimate the poses, and if needed, the next step restores the coordinates to the original frame. To be able to later use the pose estimations for analytical work, the coordinates will also need to be mapped to the pitch coordinates. The pipeline is therefore split into two branches. One branch creates the model detects pose estimations and the other branch maps the frame coordinates to the pitch. Combining both branches in the end results in skeletal keypoint detections ready for further analysis. {fig:implementation-paths} shows how one frame moves through the pipeline.
 
 \input{figures/pipeline}
 
-\subsection{Restoring source-image coordinates}
-\label{sec:restore-source}
-Geometric changes must be reversed before predictions from different inputs can be compared. Let $\mathbf{p}_k=(u_k,v_k,1)^{\mathsf T}$ denote a point in a processed region, and let $T_k$ map that region back to the original frame. If a new operation introduces a current-to-parent transform $A$, the stored transform becomes
-\[
-T_{k+1}=T_kA, \qquad
-\widetilde{\mathbf p}_{\mathrm{source}}=T_{k+1}\mathbf p_{k+1}.
-\]
-Dividing by the third homogeneous coordinate gives the original-frame pixel position. Crop and tile offsets, inverse resizing and HRNet's additional person crops are composed in this way. The adapters restore predictions to source pixels before they are archived, allowing the same pitch geometry to be applied across preprocessing conditions. Source-image restoration and image-to-pitch projection are distinct transformations.
 
-\subsection{Independent pitch detection and geometric calibration}
-\label{sec:pitch-geometry}
-A pitch-detection model was added to restrict the football analysis to the playing area and establish a coordinate link to tracking data. It processes the original video frames independently of pose preprocessing. Consequently, an enhancement condition does not obtain a different field reference simply because it changes the appearance of the input to the pose model.
+\section{Preparing the input for pose estimation}
+\label{sec:pose-preprocessing}
+The choice at this stage is what the pose model gets to see. A player standing closer to the camera on the pitch poses a different problem from one at the far end, whose entire lower leg occupies a few pixels. We test changes to brightness, scale, detail and framing separately before combining selected methods for even more specific preparation. Each of the chosen methods tackles a limiation in the footage. The hypotheses to each concern the scouting footage. COCO provides a reference for how the same changes affect detection in other scenes. The baseline uses the original image.  
 
-The configured model is the Roboflow sports YOLOv8x checkpoint with 32 pitch landmarks, evaluated at input size 640. Its checkpoint hash is pinned and checked before inference or cache reuse. Landmark positions are paired with a fixed $105\times68\,\mathrm{m}$ pitch template. Internally, the template uses centimetres, with its origin at corner P0 and axes along the pitch length toward P24 and width toward P5. Distances and thresholds are expressed in this template convention; their physical interpretation requires agreement with the actual pitch dimensions and the tracking provider's coordinates.
-
-For a point on the pitch plane, image and pitch coordinates are related by a homography \parencite{opencvHomography}:
-\[
-\lambda
-\begin{pmatrix}X\\Y\\1\end{pmatrix}
-=H_{\mathrm{image}\rightarrow\mathrm{pitch}}
-\begin{pmatrix}u\\v\\1\end{pmatrix}.
-\]
-The implementation fits $H$ from predicted landmark correspondences with OpenCV RANSAC. It requires at least four landmarks with confidence at least 0.5, uses a 150\,cm RANSAC threshold, and accepts a fit only with at least four inliers, an inlier ratio of at least 0.6 and a median reprojection error no greater than 200\,cm over the selected correspondences. Finite, nonsingular geometry and a valid pitch polygon within the frame are also required. These checks measure consistency with the predicted landmarks; they do not establish independent calibration accuracy. The current code fits directly to frame pixels without a separate lens-undistortion stage, so residual lens distortion can contribute to mapping error.
-
-Accepted geometry and its diagnostics are cached per source frame. The current generation path does not borrow a neighbouring frame's homography or substitute a pitch bounding box when the fit fails. Such frames remain geometrically unavailable. This distinction is important for a moving camera and for reporting how much footage can actually be evaluated.
-
-\subsection{Ground-position estimates, field filtering and audit outputs}
-\label{sec:field-filtering}
-Before field classification, football postprocessing removes overlapping predictions with different \texttt{source\_id} values using a bounding-box IoU threshold of 0.5, ranked by the mean of each prediction's five strongest joint confidences. HRNet's nested person crops can have distinct identities even when they originate from the same tile. Predictions with identical source identities are not suppressed by this rule, so the evaluation must still account for residual duplicates.
-
-A ground-position proxy is then selected from each pose. The current order is the midpoint of both ankles when each has confidence at least 0.2, one qualifying ankle otherwise, the bottom centre of the bounding box if neither ankle qualifies, and finally a keypoint centroid if no box exists. The fallback type is retained because these estimates differ in reliability and anatomical meaning. In particular, a centroid or an airborne ankle need not lie on the pitch plane.
-
-For an anchor $\mathbf a=(u,v,1)^{\mathsf T}$, the code computes $\mathbf q=H\mathbf a$ and obtains $(X,Y)=(q_1/q_3,q_2/q_3)$. Nonduplicate predictions inside the pitch rectangle with a 50\,cm tolerance are retained as on-pitch. Outside, duplicate and geometrically unavailable predictions receive separate decisions. If the homography is unavailable, the original 2D pose is still recorded and its pitch position remains unknown.
-
-The raw pose archive preserves all source-frame joints. Postprocessing writes a separate on-pitch subset, an audit decision for every raw prediction, and a time-stamped location table in metres with anchor and calibration diagnostics. For example, an analyst can trace an on-pitch record back to the exact ankle pixels used to locate it. The tracking matcher uses the full location table, so a player projected just beyond a sideline can still be considered during association. \autoref{sec:reference-integration} defines the independent reference, eligibility and matching rules. Pitch filtering alone establishes only that a ground anchor falls within the estimated field.
-
-\subsection{Player-relative lifting and possible joint evaluation}
-\label{sec:relative-pose-evaluation}
-Tracking agreement cannot assess individual elbows, knees or other joints. Monocular methods can estimate three-dimensional pose directly from image features or first estimate two-dimensional joints and lift them into three dimensions \parencite{liu2023monocularsurvey}. The optional frozen VideoPose3D stage takes the second approach. It lifts sequences of canonical COCO-17 predictions into pelvis-relative Human3.6M-17 poses using temporal convolutions \parencite{pavllo2019videopose3d}. Its outputs use camera axes and nominal metres; they are inferred three-dimensional coordinates, not new observations or confirmed keypoints. Conservative temporal association and the requirement for support at all seventeen input joints can selectively omit difficult players. Observed and interpolated input masks, skipped predictions and lifting coverage are therefore retained separately from detection counts. The common input joint order does not establish that the pretrained lifter transfers equally well to all three pose predictors.
-
-ASPset illustrates what an independent sports pose reference can require. Its authors triangulated joints from three synchronised, calibrated views of outdoor sports actions, then refined the estimates for consistency \parencite{nibali2021aspset}. The anticipated reference for the present scouting footage is player-relative. A numerical joint comparison would first require agreement on joint definitions, root, axes, units, timestamps and player correspondence. Root alignment alone does not resolve a difference between camera-oriented and body-oriented coordinates. Any rotation or scale alignment must be specified because it changes which errors are measured. Reference conventions and this evaluator remain unresolved; the lifting stage supplies a representation to compare, not its own ground truth. Projecting such a reference into the image would additionally require its orientation and translation relative to a calibrated camera \parencite{opencvCalib3d}; relative joint positions alone are insufficient.
-
-For qualitative inspection, the implemented viewer combines lifted poses with predicted pitch anchors and an estimated camera orientation. It offers an animated pitch view and synchronised source-video comparison. Lowest-foot grounding removes airborne height, and missing poses remain absent. This visualisation does not validate absolute three-dimensional accuracy or modify the player-presence counts. A pitch homography continues to describe only the ground plane; it cannot directly recover elevated body-joint positions.
-
-The framework builds on John Comonitski's FootballTrackingDataGeneration repository and external model and image-processing libraries. The pipeline integration and experimental choices must be distinguished from those inherited algorithms.
-
-The preprocessing screen compares an empty pipeline with eleven single-step alternatives. \autoref{tab:conditions} gives the configured operations before the following sections explain their mechanisms, related applications and hypotheses. The hypotheses guide the football follow-up after inspection of the exploratory COCO results; they are not preregistered predictions for that completed screen. Processing time is an additional comparison metric for every method, with the measurement boundaries specified in \autoref{sec:metrics-timing}.
 \input{tables/conditions}
 
-\section{Brightness and contrast preprocessing}
+For the experiment, the pipeline will save each set of prepared inputs once so that all three models can read the same pixels. It uses lossless image files for tiles. Frame identifiers and coordinate transforms are saved alongside them. As part of the later evaluation process, preparation time is recorded for each condition (\autoref{sec:metrics-timing}).
+
+\subsection{Brightness and contrast}
 \label{sec:brightness-contrast}
-Brightness and contrast operations address uneven illumination and weak visual boundaries in scouting footage. The category hypothesis is that adjusting the intensity distribution will make existing player cues more useful in poorly exposed or low-contrast regions. These operations change pixel values while preserving image dimensions and coordinates, so the stored geometric transform remains unchanged. CLAHE, gamma darkening and gamma brightening are separate screening conditions: each starts from the same source image rather than receiving the output of another enhancement.
+One of the first things to notice when looking at examples from the tactical feed is the low contrast of players on the pitch in direct sunlight, as well as heavily shaded areas. Especially in games early and late in the season that are played closer to summer sun, players can be hard to detect in contrast to the field. With the goal now being not to only detect players but their skeletal keypoints, low contrast might have an even greater effect, obscuring the boundaries of an arm in the sun against the bright pitch. We test two different brightness methods. One focused on adjusting the whole image while the other divides the frame into tiles and increases the contrast within each area. 
 
-\subsection{Contrast-limited adaptive histogram equalisation}
+\subsubsection*{Local contrast with CLAHE}
 \label{sec:clahe}
-Contrast-limited adaptive histogram equalisation (CLAHE) derives intensity mappings from local image histograms. Compared with a single mapping for the whole frame, this allows regions with different intensity distributions to receive different adjustments. The intended application is a shaded or weakly contrasted player whose boundaries may become easier for a model to distinguish from the surroundings.
+Contrast-limited adaptive histogram equalisation (CLAHE) divides the image into tiles and adjusts lightness according to the distribution of values in each tile. The method is widely used in computer vision and especially effective in more etreme scenarios. Chen et al.\ used CLAHE to detect road markings at night, and Lashkov et al.\ combined it with dehazing for nighttime vehicle detection \parencite{chen2023clahe,lashkov2023clahe}. For our use case, the question is whether the adjustment brings out a player's outline more clearly than the surrounding grass or compression artefacts.
 
-The implementation converts the eight-bit BGR input to OpenCV's Lab representation, applies CLAHE to the encoded $L^*$ lightness channel, retains the $a^*$ and $b^*$ channels, and converts the result back to BGR. Lightness is a perceptual colour-space component, rather than a direct physical luminance measurement \parencite{opencvColorConversions}. Retaining the chromatic channels avoids equalising the three BGR channels independently; the final BGR values still change through colour conversion and quantisation.
+The implementation converts the image to Lab and processes only the $L^*$ lightness channel \parencite{opencvColorConversions}. It uses eight tiles across and eight down, with a clip limit of 2.0. Clipping limits how strongly a narrow range of lightness values influences the mapping. OpenCV redistributes the clipped counts and blends the mappings of neighbouring tiles to avoid sharp transitions at their edges \parencite{opencvClaheSource}. 
 
-Both screening configurations specify \texttt{clipLimit}=2.0 and \texttt{tileGridSize}=$(8,8)$. The grid therefore contains eight tiles along each dimension, rather than tiles of eight pixels. For the eight-bit OpenCV implementation, the initial histogram-clipping threshold for a tile with $N$ pixels is
-\[
-C=\max\!\left(1,\left\lfloor\frac{cN}{256}\right\rfloor\right),
-\qquad c=2.0.
-\]
-Here $N$ refers to the tile area after any border padding needed to divide the image. Counts above $C$ are clipped and redistributed across histogram bins. Redistribution can raise bins above $C$, so this parameter does not impose a strict bound on the final histogram \parencite{opencvClaheSource}.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.64\linewidth]{images/preprocessing/clahe.pdf}\par
+\caption[Local contrast with CLAHE]{The Tsukuba scene before and after CLAHE. The books behind the lamp are easier to distinguish, while the contours of the face of the statue remain visible. Image from the University of Tsukuba, as used in the OpenCV tutorial \parencite{opencvFigureClahe}.}
+\label{fig:example-clahe}
+\end{minipage}\par}
 
-For redistributed counts $\widetilde h(j)$, the tile mapping before output quantisation is proportional to its cumulative histogram:
-\[
-T(v)=\frac{255}{N}\sum_{j=0}^{v}\widetilde h(j).
-\]
-OpenCV blends neighbouring tile mappings by bilinear interpolation to soften transitions at tile boundaries \parencite{opencvClaheSource}. The mappings adapt to local image content, while the clipping and grid parameters remain fixed across frames. They define the tested condition rather than an established optimum for football footage.
-
-Related applications address other situations in which weak local contrast obscures detection targets. Chen et al. use CLAHE in a trained YOLO-based system for recognising road markings at night \parencite{chen2023clahe}. Lashkov et al. describe a CLAHE-based enhancement approach combined with dehazing for nighttime vehicle detection \parencite{lashkov2023clahe}. These applications motivate local contrast enhancement before detection, but involve different targets and processing or training choices; their outcomes are not direct evidence for the fixed football condition.
-
-The CLAHE hypothesis is that stronger local evidence around limbs and jerseys will improve detections in low-contrast areas. The same operation can emphasise noise, compression artefacts or grass texture. When a player occupies only a few pixels, these unwanted structures may compete with the limited anatomical detail. The benefit must therefore be assessed through the resulting pose outputs.
-
-\subsection{Fixed gamma correction}
+\subsubsection*{Gamma brightening and darkening}
 \label{sec:gamma}
-Gamma correction applies a power-law intensity mapping; adaptive variants can select the mapping from image characteristics \parencite{rahman2016gamma,cao2017gamma}. This study uses two fixed settings. For an encoded channel value $v\in\{0,\ldots,255\}$, the repository constructs a lookup table
+In contrast to CLAHE's tiled adjustments, Gamma correction uses the same lookup table throughout the image. For each eight-bit colour channel value $v$, the implementation calculates
 \[
-v'=\left\lfloor255\left(\frac{v}{255}\right)^{1/\gamma}\right\rfloor.
+  v'=\left\lfloor 255\left(v/255\right)^{1/\gamma}\right\rfloor .
 \]
-Conversion to an unsigned eight-bit value truncates the nonnegative result. The same table is applied independently to each BGR channel, without Lab conversion or an explicit conversion to linear-light values. Thus this operation is an intensity adjustment, rather than a physical model of changing camera exposure.
+With this convention, $\gamma=1.2$ brightens the image and $\gamma=0.8$ darkens it. A value of 128 becomes 143 or 107, respectively. Both settings leave black and white unchanged.
 
-With the reciprocal exponent used here, $\gamma=0.8$ darkens intermediate values and $\gamma=1.2$ brightens them. This convention must be distinguished from formulations that place $\gamma$ directly in the exponent. For illustration, the exact lookup outputs are:
-\begin{center}
-\begin{tabular}{@{}rrr@{}}
-\toprule
-Input & Darken ($\gamma=0.8$) & Brighten ($\gamma=1.2$) \\
-\midrule
-64 & 45 & 80 \\
-128 & 107 & 143 \\
-192 & 178 & 201 \\
-\bottomrule
-\end{tabular}
-\end{center}
-These values illustrate the transformation, not a measured detection improvement. Both mappings leave the endpoints 0 and 255 unchanged.
+Brightening could help the model pick out a keypoint in the shaded areas of the pitch. Darkening targets the folds and edges of a sunlit shirt or limb. Even in weather conditions like heavy rain or fog, Gamma correction is proven to restore context in the image. IA-YOLO a proposed "Image-Adaptive Yolo" for object detection in averse weather conditions by Liu et al.\, includes gamma correction among the filters it learns \parencite{liu2022iayolo}. Adaptive gamma methods address similar exposure problems by choosing the adjustment from the image \parencite{rahman2016gamma,cao2017gamma}.  Here the two settings are fixed so that we can see what each does on the same footage.
 
-Related applications include adaptive enhancement of images with different brightness and contrast characteristics by Rahman et al., and separate treatment of bright and dim images by Cao et al. \parencite{rahman2016gamma,cao2017gamma}. Their evaluations concern image enhancement. In a detection-oriented application, IA-YOLO includes gamma adjustment in a jointly learned filter-and-detector pipeline for adverse weather and lighting \parencite{liu2022iayolo}. That pipeline provides a precedent for adapting intensities before detection, but does not isolate the effect of either fixed gamma setting used here.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.58\linewidth]{images/preprocessing/gamma-bright.jpg}\par
+\includegraphics[width=0.435\linewidth]{images/preprocessing/gamma-dark.pdf}\par
+\caption[Gamma brightening and darkening]{Gamma correction, with the input on the left in each row. Above, an exponent of 0.4 brings the shaded building into view (photograph by Visem, \href{https://creativecommons.org/licenses/by-sa/3.0/}{CC BY-SA 3.0}, via \cite{opencvFigureGamma}). Below, an exponent of 2 darkens the lunar surface \parencite{skimageFigureGamma}.}
+\label{fig:example-gamma}
+\end{minipage}\par}
 
-The brightening hypothesis is that lifting intermediate intensities will make existing shadow detail more useful to the pose model. The darkening hypothesis is that reducing intermediate intensities will make tonal variation in bright jerseys or sunlit regions easier to distinguish. Neither transformation can recover detail lost through saturation. A global mapping also affects already well-exposed areas: brightening can compress bright differences, and darkening can suppress weak shadow evidence. Unlike CLAHE's local histogram adaptation, each gamma condition applies one fixed mapping throughout the image. Their separate comparisons test whether local contrast adjustment or a global intensity change is useful for each configured pose pipeline.
-
-\section{Image enlargement}
+\subsection{Image enlargement}
 \label{sec:image-enlargement}
-The scouting camera records a large part of the pitch, leaving relatively few pixels to describe each distant player. At this scale, a limb or the separation between two body parts may be represented by only a few image samples. The author's visual inspection of the unprocessed baseline showed that detections mainly covered players closer to the camera, while more distant players were frequently missed. This observation, also recorded in \autoref{sec:baseline-scouting}, makes limited person resolution a central motivation for testing enlargement. It is a qualitative indication rather than a measured relationship between distance and detection rate.
+When we inspected the unprocessed scouting footage, the models appeared to find mainly the players closer to the camera (\autoref{sec:baseline-scouting}). This observation motivates increasing the width and height of a frame, adding predicted pixels to the frame. Both methods chosen aim to make the outlines of distant players easier to detect. They differ in how they fill the new pixels. 
 
-The category-level hypothesis is that enlargement will improve player coverage and the completeness of returned keypoint sets, with the strongest benefit expected for players occupying the fewest source pixels. Increasing the sampling density or estimating finer image structure may make their body boundaries more useful to the pose pipeline. This motivates investigating a potentially substantial benefit for distant players; its magnitude remains to be established by the football evaluation. The two tested conditions both transform an input of $W\times H$ pixels into $2W\times2H$. Bicubic interpolation calculates the additional samples using a fixed local rule, whereas FSRCNN uses a learned reconstruction. The comparison tests whether simple resampling is sufficient and whether learned enlargement provides an additional benefit.
+\subsubsection*{Bicubic interpolation}
+OpenCV's bicubic interpolation calculates each new pixel from a $4\times4$ neighbourhood in the source image \parencite{opencvResize}. Through that, edges become a smoother outline. Enlargement helped Hu and Ramanan detect tiny faces, and Singh and Davis found that the scale at which a detector sees an object matters particularly for small objects \parencite{hu2017tinyfaces,singh2018snip}. Their studies also changed how the detectors were trained or evaluated. In this experiment we ask whether interpolation alone can help the existing pose models locate a joint on players further distant.
 
-\subsection{Bicubic interpolation}
-The resize condition uses OpenCV's \texttt{INTER\_CUBIC} interpolation. Each output sample is calculated from a $4\times4$ neighbourhood of source samples using cubic weights along the horizontal and vertical directions \parencite{opencvResize}. This creates a denser sampling grid with smoothly varying intensity transitions. The operation requires no learned weights and is applied to the colour channels of the supplied image.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.60\linewidth]{images/preprocessing/bicubic.pdf}\par
+\caption[Bicubic enlargement]{A detail from the OpenCV peppers image before and after $3\times$ bicubic enlargement. On the left each input pixel is shown as a square at the same display scale. On the right interpolation smooths the steps along the pepper edges \parencite{opencvFigureUpscale}.}
+\label{fig:example-bicubic}
+\end{minipage}\par}
 
-Related detection studies provide a reason to test this form of enlargement. In tiny-face detection, Hu and Ramanan found that templates trained and evaluated on two-times enlarged images detected small faces more effectively than the original-resolution alternative \parencite{hu2017tinyfaces}. Singh and Davis likewise reported improved object detection with multi-scale testing, with a larger benefit for small objects in their comparison \parencite{singh2018snip}. These results show that supplying small targets at a more suitable image scale can help a vision system. Both studies change the actual scale presented to the detector, and their training procedures differ from this study. Neither isolates the benefit of the bicubic interpolation kernel; they support testing enlargement as a strategy rather than establish the outcome of the present fixed two-times condition.
+\subsubsection*{Learned enlargement with Super Resolution }
+Fast Super Resolution (FSRCNN) learns how to reconstruct a larger image from examples. It extracts features on the small image, reduces the number of channels for the mapping layers, expands them again and upsamples at the end \parencite{dong2016fsrcnn}. We use a pretrained $2\times$ model through OpenCV. It receives no additional fine-tuning. Super Resolution is proven to help in the exact use case, after Xu et al.\ studied learned enlargement for tiny human poses, as well as other use cases where Shermeyer and Van Etten tested it for object detection in satellite imagery. Bai et al.\ applied it to candidate regions containing small objects \parencite{xu2021tinypose,shermeyer2019sr,bai2018sodmtgan}. 
 
-The method-specific hypothesis is that twofold bicubic enlargement will make existing body boundaries and narrow limb patterns more usable during the pipeline's subsequent sampling operations, improving outputs for small players relative to unchanged input. It provides a simple, non-learned comparison for FSRCNN. Interpolation adds samples rather than independent observations, so the expected benefit concerns the representation of existing cues. Smoothing or interpolation artefacts may weaken those cues, and the benefit depends on what survives subsequent model resizing.
+Doubling both dimensions gives either method four times as many output pixels. The pose models still resize the frame or person crop to their own input dimensions. A player in an enlarged file can therefore occupy the same number of pixels at the network input as before. The processed image becomes more clear but the real question is if the image retains the added information after the downsizing. The comparison measures what survives both operations.
 
-\subsection{Pretrained FSRCNN}
-The Fast Super-Resolution Convolutional Neural Network (FSRCNN) estimates an enlarged image through a learned sequence of feature extraction, channel shrinking, nonlinear mapping, channel expansion and final learned upsampling \parencite{dong2016fsrcnn}. Shrinking reduces the number of feature channels processed by the mapping layers. Upsampling occurs at the end through a transposed-convolution layer, so the preceding feature processing takes place on the low-resolution spatial grid.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.60\linewidth]{images/preprocessing/fsrcnn.pdf}\par
+\caption[Learned enlargement with FSRCNN]{The same pepper detail before and after $3\times$ FSRCNN enlargement. Individual input pixels are visible on the left. Compare the reconstructed edge of the stem on the right with its bicubic counterpart in \autoref{fig:example-bicubic} \parencite{opencvFigureUpscale}.}
+\label{fig:example-fsrcnn}
+\end{minipage}\par}
 
-The implementation uses the existing two-times checkpoint through OpenCV's \texttt{dnn\_superres} interface. The configured checkpoint hash is checked when the processor is constructed, and the output must have exactly twice the input width and height and three colour channels. The backend is explicitly OpenCV DNN with a CPU target. No super-resolution training or football-specific adaptation is performed in this study.
-
-For tiny-person pose estimation, Xu and colleagues tested super-resolution in image space, feature space and both together, using a pose-specific training loss \parencite{xu2021tinypose}. Their work supplies a reason to test whether enlarging a small person helps locate joints. The present FSRCNN condition applies an existing image-space model with no pose-specific training. Shermeyer and Van Etten investigated satellite imagery and found that super-resolution could improve object detection, although effects varied with image resolution and detector, and some comparisons showed no improvement or a decrease \parencite{shermeyer2019sr}. Bai et al. improved small-object detection by learning to super-resolve candidate object regions with classification, localisation and adversarial objectives \parencite{bai2018sodmtgan}. These applications connect reconstruction to a computer-vision outcome beyond visual appearance. They use different reconstruction methods and detector training, however: the satellite study uses VDSR and RFSR, while SOD-MTGAN learns task-specific region enhancement. Their results motivate the learned-enlargement category without demonstrating that the pretrained FSRCNN checkpoint will improve football poses.
-
-The FSRCNN hypothesis is that learned reconstruction will produce more useful body-boundary and limb cues for distant players than unchanged input, and may improve coverage and keypoint completeness beyond bicubic enlargement at the same scale factor. The mapping can estimate edge and texture patterns that fixed interpolation does not generate. These estimates reflect patterns learned from other images and can also introduce structures inconsistent with the player's anatomy. Additional detections must therefore be considered together with false outputs; visual sharpness alone cannot establish better pose estimates.
-
-\subsection{Coordinate handling and downstream resizing}
-Both processors retain the frame's original extent and attach an inverse scale to the output packet. For the configured factor of two, their mapping from enlarged-image coordinates to the preceding image coordinates is
-\[
-A_{\mathrm{enlarge}}=
-\begin{bmatrix}
-\tfrac12 & 0 & 0 \\
-0 & \tfrac12 & 0 \\
-0 & 0 & 1
-\end{bmatrix}.
-\]
-This matrix is composed with any existing transform as described in \autoref{sec:processing-architecture}. The generic resize processor derives its inverse scale from the actual input and output dimensions, accounting for rounding when other scale factors are used.
-
-Enlarged artifacts still pass through each pose pipeline's own resizing and cropping operations. The configured detector and pose-network input sizes are unchanged between conditions. Consequently, doubling artifact dimensions does not imply that a player occupies twice as many pixels in the final network input. The experiment measures the effect of the complete resampling pathway, including any subsequent reduction or person-crop resizing.
-
-Doubling both dimensions produces four times as many output pixels, but does not by itself specify a runtime ratio. The processing times of both enlargement methods are included in the comparison as described in \autoref{sec:metrics-timing}.
-
-\section{Noise suppression and sharpening}
+\subsection{Noise suppression and sharpening}
 \label{sec:noise-sharpening}
-Noise suppression and sharpening investigate whether changing fine-scale intensity variation makes anatomical cues easier to use. Noise or compression artefacts can compete with weak player boundaries, while indistinct boundaries may provide insufficient contrast for locating limbs. These are possible degradation mechanisms, not measured characteristics of every scouting frame. The category hypothesis is that suppressing irrelevant variation or strengthening useful transitions can improve player coverage and keypoint completeness when the corresponding problem is present. Small players are particularly sensitive to this trade-off because smoothing can remove the few samples that describe a limb, while sharpening can strengthen misleading edges.
+The three chosen methods here work similar to the brightness and contrast category. Noise suppression and sharpening smooth out color and brightness of segments, further strengthening differences and highlighting edges, such as the outline of an arm against the grass. If the model can follow that outline from the sleeve to the hand, it may locate the elbow and wrist more reliably. What awaits to be seen is whether distant limbs might occupy to little pixels and get smoothed out into background, deleting otherwise detected information. 
 
-Non-local means, bilateral filtering and unsharp masking are tested as three independent conditions. They preserve image dimensions and the source-coordinate mapping. The denoisers reduce variation; unsharp masking increases local contrast. Their comparison examines these different interventions without assuming that a visually cleaner or sharper image necessarily produces better poses.
+\subsubsection*{Non-local means}
+Non-local means averages pixels whose surrounding patches look alike \parencite{buades2005nlm}. Here OpenCV compares $7\times7$ patches within a $21\times21$ search window and uses a strength of 7 for both lightness and colour \parencite{opencvDenoising}. Jayan and Muruganantham used this type of denoising in a traffic-sign detection pipeline that also adjusted brightness and contrast \parencite{jayan2024vff}. Repeated patches of shirt fabric could help smooth a noisy jersey while leaving its outline visible. While this can help around two overlapping players from opposite teams, similar patches may also blur the boundary between overlappings of the same kit.
 
-\subsection{Non-local means denoising}
-Non-local means estimates a pixel from other pixels whose surrounding patches resemble its own neighbourhood \parencite{buades2005nlm}. In general form,
-\[
-\widehat I(p)=\frac{\sum_{q\in\mathcal S(p)}w(p,q)I(q)}
-{\sum_{q\in\mathcal S(p)}w(p,q)},
-\]
-where $\mathcal S(p)$ is a search region and the weights favour similar patches. Patch similarity allows the operation to combine repeated image structure, instead of relying only on immediate pixel proximity.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.62\linewidth]{images/preprocessing/non-local-means.pdf}\par
+\caption[Non-local means denoising]{A noisy input (left) and its non-local means result (right). The speckling largely disappears from the blue background, while the pale oval remains distinct. OpenCV example \parencite{opencvFigureNlm} using test imagery from the IPOL demonstration \parencite{buades2011ipol}.}
+\label{fig:example-nlm}
+\end{minipage}\par}
 
-The implementation calls OpenCV's \texttt{fastNlMeansDenoisingColored}. Both screening configurations set the lightness and colour filter strengths to $h=h_{\mathrm{color}}=7$, the template window to $7\times7$ pixels and the search window to $21\times21$ pixels. Thus the implemented search is bounded around each pixel. The coloured-image routine processes lightness and colour in Lab before returning a colour image \parencite{opencvDenoising}. The strength parameters control smoothing; they are not measurements of the noise present in the footage. This is single-frame spatial processing, without temporal averaging.
+\subsubsection*{Bilateral filtering}
+A bilateral filter weights neighbouring pixels by their distance and their difference in colour. Pixels across a strong colour boundary contribute less to the average \parencite{tomasi1998bilateral}. The neighbourhood is seven pixels across, with $\sigma_{\mathrm{color}}=50$ and $\sigma_{\mathrm{space}}=50$ \parencite{opencvImageFiltering}. Durand and Dorsey used this property to separate fine detail from broader brightness changes in high dynamic range images \parencite{durand2002bilateral}. For a clearly outlined jersey, the filter might remove noise while keeping the edge. Where a limb and the grass have similar colours, smoothing may conceal it. That risk matters for detection. Karam et al.\ found that spatial denoising reduced pedestrian detection performance in thermal images \parencite{karam2024pipeline}.
 
-Buades et al. demonstrate the method's ability to reduce image noise while retaining repeated structure \parencite{buades2005nlm}. In a downstream application, Jayan and Muruganantham include non-local means in a simulated-video processing framework for YOLOv4 traffic-sign detection \parencite{jayan2024vff}. Their framework also adjusts brightness and contrast and supports model validation and improvement, so its combined results do not identify the contribution of denoising alone. It provides a related use of the operation before object detection.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.62\linewidth]{images/preprocessing/bilateral.pdf}\par
+\caption[Bilateral filtering]{Textured strips before and after bilateral filtering. Fine texture within the strips is smoothed, while the boundaries between them remain visible \parencite{opencvFigureBilateral}.}
+\label{fig:example-bilateral}
+\end{minipage}\par}
 
-The individual hypothesis is that averaging similar patches will suppress distracting variation within player regions and make their remaining body structure easier to detect. Repeated grass texture, weak boundaries and dissimilar patches around overlapping players may reduce this benefit. In particular, smoothing a thin limb into its surroundings could decrease keypoint completeness even when the overall image looks cleaner.
+\subsubsection*{Unsharp masking}
+Unsharp masking blurs the frame, subtracts that blurred version from the original and adds a fraction of the difference back \parencite{polesel2000unsharp}. We use a $5\times5$ Gaussian kernel with $\sigma=1$ pixel and add the difference with weight 0.75. This increases contrast on either side of an edge. IA-YOLO uses a related sharpening operation for object detection after the gamma correction step mentioned earlier \parencite{liu2022iayolo}. On the pitch, strengthening the boundary between an arm and a shirt might help place an elbow.
 
-\subsection{Bilateral filtering}
-Bilateral filtering forms a weighted local average using both spatial proximity and similarity of pixel values \parencite{tomasi1998bilateral}. Nearby pixels with similar colours receive more weight, while a strong colour change reduces mixing across a boundary. The operation can therefore smooth relatively uniform regions while retaining stronger edges.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.49\linewidth]{images/preprocessing/unsharp.pdf}\par
+\caption[Unsharp masking]{The lunar surface before and after unsharp masking. Light and dark edges around the craters become more pronounced. The published example uses a radius of one pixel and an amount of one \parencite{skimageFigureUnsharp}.}
+\label{fig:example-unsharp}
+\end{minipage}\par}
 
-The configured OpenCV call uses a neighbourhood diameter of seven pixels, $\sigma_{\mathrm{color}}=50$ and $\sigma_{\mathrm{space}}=50$. It operates directly on the eight-bit BGR image. The colour parameter controls tolerance to intensity differences, while the spatial parameter controls distance weighting within the diameter-limited neighbourhood \parencite{opencvImageFiltering}. These settings are fixed across images.
-
-Tomasi and Manduchi demonstrate smoothing while preserving strong contours, including colour-image examples \parencite{tomasi1998bilateral}. Durand and Dorsey use bilateral filtering to separate base and detail layers for displaying high-dynamic-range images, compressing the base layer while retaining detail \parencite{durand2002bilateral}. This supports the edge-preserving mechanism in an image-enhancement application; it is not evidence of improved pose detection. A downstream caution comes from thermal pedestrian detection, where Karam et al. report lower detection performance with an SDK spatial-denoising stage enabled \parencite{karam2024pipeline}. That combined stage does not isolate this study's OpenCV bilateral or non-local means settings.
-
-The bilateral hypothesis is that smoothing within jerseys or background regions while retaining player outlines will improve the separation of players from distracting local variation. Edge preservation is relative: a low-contrast arm against grass can still be averaged into the background. Compared with non-local means, this condition tests local colour-and-distance similarity rather than similarity between patches.
-
-\subsection{Unsharp masking}
-Unsharp masking extracts a high-frequency residual by subtracting a smoothed image from the original, then adds a weighted residual back \parencite{polesel2000unsharp}. For the configured condition, the operation can be written as
-\[
-I_{\mathrm{sharp}}=\operatorname{sat}_{[0,255]}
-\left(I+0.75\left[I-G_{5,1}(I)\right]\right),
-\]
-where $G_{5,1}$ is Gaussian smoothing with a $5\times5$ kernel and standard deviation one pixel. The implementation computes the blurred eight-bit image with \texttt{GaussianBlur}, then combines $1.75I-0.75G_{5,1}(I)$ using \texttt{addWeighted}, with eight-bit rounding and saturation. It preserves geometry and does not estimate a motion-blur kernel.
-
-Polesel et al. investigate adaptive unsharp masking for detail enhancement and discuss noise amplification and overshoot \parencite{polesel2000unsharp}. IA-YOLO uses Gaussian-residual sharpening among its learned image-adaptive filters for object detection \parencite{liu2022iayolo}. These applications support testing edge enhancement, while differing from the present fixed amount and kernel: the first adapts sharpening to image structure, and the second learns filter settings together with the detector. Their outcomes do not establish an isolated benefit for the configured unsharp condition.
-
-The individual hypothesis is that stronger transitions at a player's outline and between limbs will provide more useful evidence for detection and keypoint placement. The same residual also contains noise and compression edges, which can be amplified. Halos and saturation may introduce misleading boundaries. This condition therefore tests whether moderate edge enhancement helps the pose pipeline, rather than whether sharpening can recover the player's true missing detail.
-
-\section{Motion deblurring}
+\subsection{Motion deblurring}
 \label{sec:motion-deblur}
-Motion blur spreads image structure along the apparent direction of movement. For a small player, this can weaken the separation between limbs and surrounding pixels. The restoration hypothesis is that compensating for this spread will make body boundaries more useful to the pose model when the assumed blur resembles the actual degradation.
-
-The condition named motion deblur applies a per-channel frequency-domain inverse using a normalised horizontal line kernel of length nine pixels, angle zero degrees and a fixed regularisation value of 0.01. In simplified notation, with image transform $F$ and kernel transform $H$, the restored spectrum is
+A swinging foot can leave a short streak during the camera exposure. We test whether reversing a simple model of that motion helps the pose estimator locate the foot. The filter assumes horizontal movement over nine pixels. For each colour channel, it uses the image spectrum $F$ and the spectrum $H$ of that line kernel to estimate a restored image spectrum,
 \[
-\widehat{F}=F\frac{\overline{H}}{|H|^2+0.01}.
+  \widehat F= F\,\frac{\overline H}{|H|^2+0.01}.
 \]
-The conjugate kernel term compensates for the assumed spreading, while the denominator limits amplification where the kernel response is small. OpenCV's motion-deblurring tutorial illustrates this Wiener-filter mechanism with a manually specified motion kernel \parencite{opencvMotionDeblur}. Here the constant 0.01 is configured rather than estimated from image noise. Each BGR channel is processed separately; the inverse transform is reduced to its real part, clipped to $[0,255]$ and converted to eight-bit values. Image dimensions and coordinate mapping remain unchanged. No motion is estimated, and the implementation performs no explicit boundary padding or tapering.
+The constant 0.01 limits amplification where the response of the kernel is weak. After the inverse transform, the processor clips the result to the eight-bit range. The direction, length and regularisation are fixed for every frame \parencite{opencvMotionDeblur}.
 
-Related learned restoration has helped a downstream detection task: DeblurGAN improved recall and F1 in a car-focused YOLO experiment using blurred street and parking images, with visually checked detections on corresponding sharp images as the reference \parencite{kupyn2018deblurgan}. DeblurGAN-v2 provides further evidence for improved image reconstruction through a learned restoration pipeline, evaluated using image-quality and speed measures \parencite{kupyn2019deblurganv2}. These studies motivate testing restoration, but their learned, kernel-free models do not validate the fixed Wiener-style inverse used here.
+Restoring blurred street images improved car detection in the DeblurGAN study. DeblurGAN-v2 also evaluated how well a learned model could restore detail and how long it took \parencite{kupyn2018deblurgan,kupyn2019deblurganv2}. Our simpler filter should have the best chance where the visible blur resembles its assumed direction and length. A foot moving vertically or a stationary player in the same frame can acquire misleading edges. Since not every player is moving in every frame, the experiment will show whether the gain in detection on moving players after motion deblurring will outweigh the loss on stationary or vertically moving players and limbs.
 
-The method-specific hypothesis is that the configured horizontal correction will improve player coverage and keypoint completeness for inputs affected by similar directional blur. A mismatched direction or blur extent can instead create ringing, amplified noise and misleading edges. These possible failure modes make the result dependent on the input and the selected kernel; they do not change the method's intended role as an enhancement condition. Its effectiveness is assessed against unchanged input using the same detection outcomes and supplementary processing-time metric as the other methods.
-
-\section{Spatial regions and coordinate restoration}
-\label{sec:spatial-regions}
-Spatial processing addresses low player scale by supplying a smaller part of the frame to the model. Unlike whole-frame enlargement, cropping changes the player's size relative to the supplied image. The category hypothesis is that this greater relative scale will make small players easier to detect and their keypoints easier to represent at the configured network input size. Tiling and person crops test two ways of selecting these regions.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.68\linewidth]{images/preprocessing/deblur.pdf}\par
+\caption[Wiener motion deblurring]{The front of a moving car before and after Wiener deblurring. The grille and number plate emerge from the horizontal streaks, although repeated edges remain. The source example uses a 125-pixel horizontal blur kernel \parencite{opencvMotionDeblur}.}
+\label{fig:example-deblur}
+\end{minipage}\par}
 
 \subsection{Overlapping tiles}
-The tile condition divides inputs into a $2\times2$ grid. Each internal edge is extended by approximately five percent of the nominal tile dimension, giving approximately ten percent total overlap between neighbouring tiles; rounding and image boundaries determine the exact pixel bounds. The four regions are processed separately. Overlap provides some additional context around internal boundaries but does not ensure that every person appears uncut in a tile.
+\label{sec:spatial-regions}
+A second way to make a player larger at the model input is to show less of the pitch. The surrounding grass and players then occupy fewer of the available pixels. The idea is again that larger representations of players lead to a higher likelihood of detection on their skeletal keypoints. Inspired by the observation that closer players in the unprocessed examples had a higher detection rate than players further away. 
 
-Related applications include Slicing Aided Hyper Inference (SAHI), which supplies overlapping image slices to object detectors and reports improvements for small-object detection \parencite{akyon2022sahi}. Van Etten's You Only Look Twice (YOLT) pipeline processes overlapping satellite-image chips and restores their predictions to the original image, merging duplicates \parencite{vanetten2018yolt}. These examples support the region-based strategy. Their detectors, training and merging procedures differ from this study's fixed grid and pose-output processing.
+The method divides the frame into a $2\times2$ grid. Each tile extends about five percent of its size across an internal edge, giving neighbouring tiles roughly ten percent overlap. This is done so usefull information right in between two tiles is guaranteed to be represented in full in at least one of the tiles. A player near the far touchline now occupies a larger share of the input. SAHI uses overlapping tiles to improve small-object detection in aerial imagery. YOLT similarly returns detections from overlapping satellite image regions to their original coordinates \parencite{akyon2022sahi,vanetten2018yolt}. The overlap helps for the mentioned cases, although it can also produce two poses for the same person.
 
-The tile-specific hypothesis is that distant players will occupy a more useful proportion of each model input, improving coverage and keypoint completeness. Tile selection requires no preliminary person detector; HRNet nevertheless retains its detector stage within each tile. The possible costs to output quality are truncated bodies, lost surrounding context and duplicate predictions from overlapping regions. These are properties of the complete tiled pipeline, not just of the image split.
+{\centering\begin{minipage}{\linewidth}
+\centering
+\captionsetup{type=figure}
+\includegraphics[width=0.56\linewidth]{images/preprocessing/tiling.pdf}\par
+\caption[Full-frame and tiled inference]{The same VisDrone scene processed by the TOOD detector on the whole image (left) and with overlapping tiles (right). With the same weights, sliced inference finds additional people along the road. First two panels of \textcite[Fig.~1]{akyon2022sahi}.}
+\label{fig:example-tiling}
+\end{minipage}\par}
 
-\subsection{Detector-selected person crops}
-Person cropping uses detector boxes and adds ten percent of each box's width and height on each side. Bounds are rounded outwards and clipped to the image. A padded crop is discarded if either dimension is below 32 pixels. The COCO screen uses YOLO11x with person class zero, confidence 0.3 and input-size setting 640, with tracking disabled. The football screen uses the trained football detector, confidence 0.3 and input size 1920, with tracking enabled and goalkeeper, player and referee classes selected. These detection settings determine which regions can reach pose inference.
+\subsection{Combining colour selection and contrast for jerseys}
+\label{sec:jersey-enhancement} 
+The previous methods are more general, they target the complete image and dont apply much domain knowledge to the task. On top of that, we also wanted to test more specific filters. Since the goal is to strengthen the detection rate of the skeletal keypoints, the idea behind most so far presented methods was to increase the pixel representation of a player, or highlight the player compared to the background by sharping edges, optimize lighting, or smoothen out noise. The jersey-enhancement uses additional knowledge to better distinct the player from the background. For a match, both teams' kit colours are available. The jersey filter uses samples of those colours to choose where to apply a stronger local contrast and a small increase in colour intensity. A white sleeve in a green and white kit, for instance, can receive the adjustment while the rest of the frame changes little. The approach of using the jersey color in football player detection tasks is not new. Earlier work used colour to identify players in football recordings and synthetic aerial views \parencite{gerke2013color,oki2019color}. While they present models to help detect the colors themselves, the results seem promising and we hope they translate to our pipeline. 
 
-Top-down pose-estimation studies provide direct applications of person-region processing. Xiao et al. crop and resize person regions in their simple-baseline framework, and HRNet likewise estimates keypoint heatmaps within detected person regions \parencite{xiao2018baselines,sun2019hrnet}. Their benchmark results demonstrate working pose pipelines using this approach; they do not isolate the effect of adding the present crop processor to every model.
+The palette comes from the processing settings or match metadata. In Lab colour space, let $d$ be the distance to the nearest palette sample. For tolerance $\tau$, the filter calculates a weight $w=\max(0,1-d^2/\tau^2)$ and smooths it to $m=w^2(3-2w)$. It makes an enhanced image $E$ by applying CLAHE to lightness and increasing chroma. The final image is $I+s\,m(E-I)$, where $I$ is the original and $s$ controls the blend. The defaults are $\tau=25$, $s=0.35$, a chroma gain of 1.15 and the same CLAHE settings as above.
 
-The method-specific hypothesis is that concentrating the input around each person will retain relevant body detail while reducing unrelated scene content. A missed detector box prevents pose estimation for that player; a tight or inaccurate box can remove limbs. An image without eligible detections produces no crops, so the comparison must retain such misses rather than evaluate only successfully selected people.
+This combination is meant to bring out a player's shirt while disturbing less of the scene than global enhancement. Green grass and white pitch markings can also match the palette, while a shirt in deep shade can fall outside it. Saving the mask alongside the input and output makes both effects visible.
 
-Each derived region carries a transform back to its parent. Composed translations and inverse scales restore keypoints and boxes to the original coordinates. COCO tile/crop outputs additionally undergo box-IoU suppression when their crop identifiers differ, as described in \autoref{sec:processing-architecture}. HRNet's nested person identifiers make suppression behaviour a relevant validation concern, but source inspection alone does not establish its contribution to observed score losses.
 
-\section{Jersey-color extension}
-\label{sec:jersey-enhancement}
-Known jersey colours provide match-specific information about where useful player pixels may occur. The category and method hypothesis is that directing contrast and chroma enhancement towards these colours will improve player cues while changing less unrelated image content than an equivalent global enhancement. This remains an input-image operation, so the pretrained pose models do not need to accept team-colour labels.
+\subsection{Combining filters}
+\label{sec:combination-chain}
+The second combination is a less specific method that tries to apply the effect of multiple of the prviously mentioned processing steps. It brightens the frame with $\gamma=1.2$, applies CLAHE with a clip limit of 2.0 on an $8\times8$ grid, then adds unsharp masking with the same $5\times5$ kernel and weight of 0.75. The combination of multiple processing steps is very common in the field of computer vision . A faint edge along a leg might first become visible through brightening, gain contrast with the surrounding grass and then become easier to locate after sharpening. 
 
-The palette consists of RGB colour samples supplied directly in processor settings or through the match metadata. In floating-point Lab, the processor calculates the smallest Euclidean distance $d(p)$ from each pixel to any palette sample. With tolerance $\tau$, its soft selection is
-\[
-w(p)=\operatorname{clip}_{[0,1]}\left(1-\frac{d(p)^2}{\tau^2}\right),
-\qquad m(p)=w(p)^2\bigl(3-2w(p)\bigr).
-\]
-A candidate enhanced image $E$ is formed by applying CLAHE to lightness and multiplying the Lab chromatic channels by a gain. After conversion back to BGR, the output blends original and enhanced values as $I'=I+s\,m(E-I)$, followed by clipping and rounding. Pixels outside the mask are restored exactly. Image dimensions and the coordinate mapping are preserved.
+The order matters because each filter receives the output of the one before it. Comparing gamma and CLAHE together with the full sequence, for example, tests what sharpening adds at the end. \autoref{sec:football-combination-design} sets out the comparisons, including each filter used alone.
 
-This forms one composite preprocessing method: colour selection, internal CLAHE, chroma enhancement and mask-weighted blending. It runs without a separate CLAHE processor; adding one would introduce a further transformation and, if placed first, alter the colours used for matching. Each configured strength is a variant of the composite method. A comparison with global CLAHE alone cannot isolate the contribution of the colour prior because chroma enhancement and blending also differ. Lightness participates in palette matching, so sunlit and shaded jerseys can require separate samples. The role-labelled lists are pooled into one fixed palette, with the same settings applied to all selected colours. Approximately neutral white pixels receive little chroma amplification; their change is mainly determined by the contrast component.
 
-The processor defaults are $\tau=25$ Lab units, blend strength $s=0.35$, chroma gain 1.15, CLAHE clip limit 2 and an $8\times8$ grid. The example football suite compares strengths 0.25 and 0.50 and leaves the palette configurable. The separate four-frame green/white preview used strength 0.35; it performed image processing without pose inference. None of these jersey conditions was included in the twelve-condition COCO screen.
+\section{Detecting players and estimating their joints}
+\label{sec:pose-inference}
+For each set of prepared inputs, the pipeline runs one of the three models described in \autoref{sec:selected-architectures}. Each model makes its own predictions. OpenPose estimates body parts across the image and groups them into people. YOLO26x Pose returns a box and joints together. HRNet uses a person detector on each frame or tile and estimates joints inside each detected box. 
 
-An optional diagnostic export now records matched processor inputs, soft colour-selection masks and enhanced outputs, together with labelled comparison views. The example suite requests the first four decoded frames; indices are configurable, with at most sixteen selected frames. Native-resolution input, mask and output PNGs retain spatial detail, while the comparison view limits panel width for inspection. The manifest records frame identities, timestamps, processing settings and missing requested frames. Its selection statistics describe pixels, not detection accuracy. The displayed mask represents $m$, before multiplication by $s$, and is quantised for storage; it is not player confidence or an additional model-input channel. These views expose unintended selection of grass or field markings and missed jersey shades. They do not establish improved pose output.
+The configurations specify an input size of 1920 for YOLO on football and 640 on COCO. OpenPose uses \texttt{1920x1088} for football and \texttt{-1x368} for COCO, where \texttt{-1} lets the width follow the image aspect ratio. HRNet fits each person crop to 192 pixels wide by 256 high in both cases \parencite{mmpose132hrnet}. Each adapter writes the joints in the same seventeen-keypoint COCO order, with a confidence score for each joint. For OpenPose this means selecting the corresponding entries from its 25 body points. The resulting records can be compared joint by joint even when the models reached their predictions differently.
 
-Diagnostics use the same enhancement calculation in a separate pass, including when model-input artifacts are cached. Their duration is recorded separately from preprocessing and model execution. The initial exporter supports the standalone jersey condition; combined chains require diagnostics to be disabled until their exact intermediate inputs can be captured. Pitch localisation remains independent and uses the original footage, so its later spatial filtering does not restrict the colour mask.
+\section{Returning the joints to the original frame}
+\label{sec:restore-source}
+Suppose a model finds an ankle at $(40,60)$ in a tile that we enlarged by a factor of two. In the tile before enlargement, the ankle lies at $(20,30)$. If the tile began at $(800,300)$ in the video frame, the overlay belongs at $(820,330)$. Drawing the model's first pair of coordinates on the video would place the ankle on a different part of the pitch.
 
-Colour information has supported football player detection in related work. Gerke et al. combined sequence-adaptive colour classifiers with HOG-based detection and reported a benefit from their combination \parencite{gerke2013color}. Oki et al. investigated colour-feature player detection using synthetic aerial football images from different viewpoints \parencite{oki2019color}. These approaches use colour in the detector, whereas the present extension changes the image supplied to an existing model. Their results motivate a colour prior without validating this particular enhancement or its transfer to real scouting footage. Green kits can overlap grass colours, white kits can overlap field markings, and shadows can move jersey pixels away from the palette. The mask selects colour similarity rather than segmenting players or assigning team identities.
+The pipeline records this mapping as a $3\times3$ matrix. If $T$ maps the current image to the original frame and $A$ maps a tile or resized image to its parent, the combined mapping is $TA$. The adapter applies it to joint coordinates and boxes before saving them. Each record links the original pixel positions to the source frame, time and detection. That way a joint can be checked against the video regardless of which filter or tile produced it.
 
-\section{Combining brightness, contrast and sharpening}
-\label{sec:shaded-chain}
-The shaded-player condition applies three existing operations in a fixed order to the full frame. Gamma brightening ($\gamma=1.2$) lifts dark and middle intensities. CLAHE then redistributes local lightness contrast (clip limit 2, $8\times8$ grid). Finally, unsharp masking strengthens boundaries (Gaussian kernel $5\times5$, $\sigma=1$, amount 0.75). A low-contrast leg against grass motivates this order. Brightening can expose a faint intensity difference, contrast adjustment can increase it, and sharpening can accentuate the resulting edge. The same sequence can strengthen grass texture or compression edges and clip highlights on sunlit shirts. The processors use no shadow mask. Weather or camera-direction metadata describe the recording and do not select pixels.
+\section{Detecting the pitch and calibrating the frame}
+\label{sec:pitch-geometry}
+The second path in \autoref{fig:implementation-paths} starts from the original football frame. A pitch detector looks for recognisable markings such as the corners of the penalty area. Their positions on the pitch are known, so a set of corresponding image and pitch points tells us how the camera views the playing surface. Using the original frame gives every preprocessing method the same pitch reference.
 
-The pairwise conditions remove one operation at a time while preserving the order and parameter values of the other two. Comparing gamma followed by CLAHE with the full chain, for example, tests whether sharpening contributes useful joint evidence after tonal adjustment or merely makes an outline look crisper. The protocol in \autoref{sec:football-combination-design} compares these alternatives against the same single-filter controls. Jersey enhancement uses a different combination. Its palette selects where changes in lightness and chroma are blended (\autoref{sec:jersey-enhancement}).
+The public Roboflow YOLOv8x pitch model uses 32 possible landmarks and runs at an input size of 640. We match landmarks with confidence of at least 0.5 to a $105\times68\,\mathrm{m}$ pitch template. The origin is a corner, with one axis along the touchline and the other across the pitch. OpenCV fits a homography $H$ with RANSAC \parencite{opencvHomography}. At least four landmarks must agree with the fit within 1.5\,m, at least 60\% of the selected landmarks must be inliers, and the median error over all selected landmarks must be at most 2\,m. The projected pitch outline must also be valid. These checks measure how well the landmarks agree with one another. The camera can still be miscalibrated. If a frame fails the checks, the pipeline configuration leaves its pitch position unknown and keeps its image poses.
+
+\section{Locating players on the pitch}
+\label{sec:field-filtering}
+This is where the two paths meet. Before placing a player, the pipeline checks whether overlapping regions returned the same person. Two boxes from different input regions are treated as duplicates when their intersection over union is at least 0.5. The pose with the higher mean confidence across its five strongest joints takes priority. The raw archive keeps both detections.
+
+To locate the player, we need one image point that represents where they stand. The pipeline takes the midpoint of the ankles if both have confidence of at least 0.2, or the one available ankle if only one qualifies. If neither does, it uses the bottom centre of the box. A joint centroid is the last fallback when a box is unavailable. The choice is recorded with each position. This is not perfect as an ankle in the air or a box cut off above the feet can place the player several centimeters from their actual position. However, this is the best solution possible and should in most cases not cause any disturbances. 
+
+For an image point $(u,v)$, the calculation is $(a,b,c)^{\mathsf T}=H(u,v,1)^{\mathsf T}$. Dividing by $c$ gives the position on the pitch plane, which the pipeline exports in metres. A raised wrist projects to the point where its viewing ray meets the grass. Its true height and position in space cannot be recovered from this mapping alone. For field analysis the pipeline saves a subset of poses whose ground point falls within the pitch, with a tolerance of 0.5\,m. It also keeps the decision for every prediction. Using this full record later allows a player close to a touchline to be matched even if their estimated position falls just outside the field.
+
+\section{Using the pipeline outputs}
+\label{sec:pipeline-outputs}
+
+\subsection{Checking predictions against reference data}
+On COCO, the reference joints are already given in image pixels. Once a prediction has been returned to its original image, it can be scored against those annotations. For tiled inputs the COCO export first suppresses overlapping boxes with different region identifiers, keeping the higher person score. This benchmark shows how an input change affects the model where joint positions are known.
+
+On the scouting feed, match tracking supplies a different reference. A tracked position can support the presence of a player at a given moment even when the model has placed an elbow incorrectly. The matcher aligns video time and pitch coordinates, then assigns at most one prediction to each tracked person within a distance tolerance. It reports players found, players missed and unsupported predictions. It treats ambiguous detections near the sidelines separately, where coaches, substitutes and assistant referees can enter the view. \autoref{sec:reference-integration} defines who can be counted and how calibration uncertainty affects the match. Football scores still depend on validating that alignment.
+
+\subsection{Viewing a player's movement in 3D}
+\label{sec:relative-pose-evaluation}
+For a visual inspection of movement, the saved 2D joints can also be lifted into 3D \parencite{liu2023monocularsurvey}. The optional VideoPose3D stage links poses across frames and uses a temporal model to estimate seventeen Human3.6M joints relative to the pelvis \parencite{pavllo2019videopose3d}. It records which input joints were observed or interpolated and which sequences had too little support. The viewer places the skeleton at the player's estimated pitch position, uses an estimated camera orientation and brings the lowest foot to the ground. This allows comparison with the original clip, although the replay loses a jumping player's height above the grass.
+
+An independent check of a joint needs further information. ASPset, for example, used three synchronised, calibrated views to triangulate sports poses \parencite{nibali2021aspset}. A player-relative reference for this match would require a common joint definition, orientation, scale and time for each player. Projecting it back into the camera image would also require its position and orientation relative to the camera \parencite{opencvCalib3d}. The replay illustrates a use of the pipeline while that comparison is pending.

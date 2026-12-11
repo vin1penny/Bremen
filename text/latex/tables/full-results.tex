@@ -1,12 +1,12 @@
 \chapter{Complete reported COCO results}\label{app:results}
-All 36 model--condition combinations are retained. AP, AP50, AP75 and AR are shown on a 0--100 scale; $\Delta$ is the difference from that model's baseline in AP points. An em dash denotes an unavailable failed result, not zero. Each CSV row reports 5,000 selected source images; this does not establish completed image coverage for failed runs. Rounded display values are derived from the original precision.
+The tables cover all 33 model--condition combinations in the comparison. AP, AP50, AP75 and AR are shown on a 0--100 scale; $\Delta$ is the difference from that model's baseline in AP points. An em dash denotes an unavailable failed result, not zero. Each CSV row reports 5,000 selected source images; this does not establish completed image coverage for failed runs. Rounded display values are derived from the original precision.
 
 Model time is recorded runner wall time, including startup, input handling, adapter work and any retry/merge overhead. It is not network-only latency. Shared preprocessing time is given separately in \autoref{tab:preprocessing-times}; it is repeated across models in the CSV and must not be summed three times. Complete pipeline throughput cannot be reconstructed from these columns.
 
 \Needspace{90mm}
 \section{YOLO26x Pose}
 \begin{table}[htbp]\centering\begin{spacing}{1}
-\caption[YOLO26x Pose results]{Reported results for YOLO26x Pose. All twelve combinations completed.}
+\caption[YOLO26x Pose results]{Reported results for YOLO26x Pose. All eleven combinations completed.}
 \label{tab:coco-full-results}
 \fontsize{8.4}{10.3}\selectfont
 \setlength{\tabcolsep}{3pt}
@@ -25,13 +25,12 @@ Unsharp & 70.416 & 90.234 & 77.202 & 76.486 & -0.696 & 82.96 \\
 Motion deblur & 26.990 & 47.084 & 26.404 & 33.558 & -44.121 & 80.08 \\
 FSRCNN & 70.944 & 90.224 & 77.879 & 77.251 & -0.167 & 191.63 \\
 Tiles & 24.559 & 54.783 & 16.530 & 55.332 & -46.552 & 217.71 \\
-Person crops & 62.615 & 80.490 & 67.581 & 70.612 & -8.496 & 84.49 \\
 \bottomrule\end{tabular}\end{spacing}\end{table}\FloatBarrier
 
 \Needspace{90mm}
 \section{OpenPose BODY\_25}
 \begin{table}[htbp]\centering\begin{spacing}{1}
-\caption[OpenPose BODY\_25 results]{Reported results for OpenPose BODY\_25. NLM, motion deblur and tiles failed with exit code 139; person crops exhausted memory at minimum batch 1.}
+\caption[OpenPose BODY\_25 results]{Reported results for OpenPose BODY\_25. NLM, motion deblur and tiles failed with exit code 139.}
 \fontsize{8.4}{10.3}\selectfont
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrrrrr@{}}
@@ -49,13 +48,12 @@ Unsharp & 29.191 & 64.073 & 23.114 & 33.833 & -0.370 & 436.20 \\
 Motion deblur & \NA & \NA & \NA & \NA & \NA & \NA \\
 FSRCNN & 29.323 & 64.890 & 22.394 & 34.054 & -0.237 & 582.99 \\
 Tiles & \NA & \NA & \NA & \NA & \NA & \NA \\
-Person crops & \NA & \NA & \NA & \NA & \NA & \NA \\
 \bottomrule\end{tabular}\end{spacing}\end{table}\FloatBarrier
 
 \Needspace{90mm}
 \section{HRNet-W32}
 \begin{table}[htbp]\centering\begin{spacing}{1}
-\caption[HRNet-W32 results]{Reported results for HRNet-W32. All twelve combinations completed.}
+\caption[HRNet-W32 results]{Reported results for HRNet-W32. All eleven combinations completed.}
 \fontsize{8.4}{10.3}\selectfont
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrrrrr@{}}
@@ -73,7 +71,6 @@ Unsharp & 66.498 & 84.080 & 73.731 & 72.450 & -0.661 & 859.25 \\
 Motion deblur & 20.026 & 30.525 & 21.554 & 22.464 & -47.132 & 390.19 \\
 FSRCNN & 67.384 & 85.800 & 74.733 & 73.514 & +0.225 & 1104.86 \\
 Tiles & 23.309 & 50.114 & 17.209 & 53.766 & -43.849 & 1661.81 \\
-Person crops & 66.743 & 84.060 & 73.927 & 72.618 & -0.415 & 539.65 \\
 \bottomrule\end{tabular}\end{spacing}\end{table}\FloatBarrier
 \Needspace{90mm}
 \section{Shared preprocessing cost}
@@ -91,5 +88,4 @@ Unsharp & 170.36 \\
 Motion deblur & 298.23 \\
 FSRCNN & 1589.43 \\
 Tiles & 181.70 \\
-Person crops & 121.03 \\
 \bottomrule\end{tabular}\end{table}\FloatBarrier

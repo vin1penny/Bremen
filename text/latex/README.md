@@ -16,6 +16,6 @@ Open [main.tex](main.tex) as the root document in your LaTeX editor. Edit the ch
 
 From this directory, run `latexmk -pdf main.tex` or `tectonic main.tex`. The project uses BibTeX. With pdfLaTeX alone, run pdfLaTeX, BibTeX on `main`, then pdfLaTeX twice.
 
-Both build commands write `main.pdf` here. To update the reading copy after checking your changes, run `cp main.pdf ../thesis-draft.pdf`.
+Both commands update `main.pdf` here. Open [thesis-draft.pdf](../thesis-draft.pdf) from the parent folder. It links directly to the compiled PDF, so each successful build is available there automatically.
 
 The layout adapts the [TU Berlin dbta thesis template](https://git.tu-berlin.de/dbta/templates/Thesis_template). Its license is included in [TEMPLATE-LICENSE.txt](TEMPLATE-LICENSE.txt).

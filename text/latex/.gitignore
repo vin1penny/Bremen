@@ -1,5 +1,4 @@
 # Local LaTeX build products
-/main.pdf
 /main-blx.bib
 *.aux
 *.bbl

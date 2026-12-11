@@ -3,13 +3,13 @@
 
 \section{Baseline differences between COCO and scouting footage}
 \label{sec:baseline-comparison}
-How well do the unprocessed models represent the players of interest? COCO provides annotated keypoints against which the predictions can be scored. Inspection of the scouting baseline asks whether small or overlapping players in the wide view receive a skeleton at all. The benchmark scores and observations from the footage answer these questions at different levels of precision.
+On COCO, the baseline tells us how closely each model places its joints to the annotated positions. On the scouting feed, the first question is more basic. Does a distant player receive a skeleton at all? The footage has been inspected visually, and the COCO runs have been scored against their annotations.
 
-All three COCO baseline runs completed. Across the full screen, 32 of 36 model--condition combinations completed: twelve each for YOLO26x Pose and HRNet-W32, and eight for OpenPose. The four unavailable OpenPose outcomes concern non-local means denoising, motion deblur, tiling and person crops. The first three report exit code 139; cropping reports memory exhaustion at minimum batch size one. These failures limit the later method comparisons but do not remove a baseline. No performance score is assigned to them.
+All three models completed the COCO baseline. YOLO26x Pose and HRNet-W32 each finished all eleven runs. OpenPose finished eight, bringing the total to 30 of 33. For non-local means, motion deblurring and tiling, OpenPose exited with code 139. These three runs have no score.
 
 \subsection{COCO benchmark baseline}
 \label{sec:baseline-coco}
-\autoref{tab:coco-baselines} summarises the reported keypoint AP and average recall for unchanged input. Each baseline row lists 5,000 source images. YOLO26x Pose has the highest reported baseline AP, followed by HRNet-W32 and OpenPose BODY\_25. This ordering describes the configured pipelines, including their input resolutions, detector dependencies and inference settings; it does not isolate an architectural advantage or reproduce a published model ranking. Subsequent preprocessing effects are therefore measured against each pipeline's own baseline.
+\autoref{tab:coco-baselines} gives keypoint AP and average recall on the 5,000 images listed for each baseline. YOLO26x Pose scored highest on AP, followed by HRNet-W32 and OpenPose BODY\_25. Input resolution, the choice of person detector and other inference settings differ between these pipelines. To judge a preprocessing method, we compare it with the original input for the same model.
 
 \begin{table}[htbp]
 \centering
@@ -27,34 +27,34 @@ HRNet-W32 & 67.16 & 72.99 \\
 \end{table}
 \FloatBarrier
 
-These are annotation-based benchmark measurements, not football player-coverage rates. Appendix~\ref{app:results} retains all reported conditions and their status information. COCO supplies the reference context described in \autoref{sec:study-design}; whether a method helps under scouting conditions must be assessed on the football footage.
+Appendix~\ref{app:results} gives the score or failure status for every condition. As set out in \autoref{sec:study-design}, COCO provides the reference for annotated joints. The football footage addresses whether the same methods help a club find more players in a match.
 
 \subsection{Unprocessed scouting-feed observations}
 \label{sec:baseline-scouting}
-The author's initial visual inspection of pose outputs from unprocessed scouting footage identified missed players and spurious predictions. Detections mainly covered players closer to the camera, while more distant players were frequently missed. This observation motivates the enlargement and spatial-region hypotheses: distant players provide few source pixels from which to estimate body structure. It is qualitative evidence for the practical problem, not a measured detection rate by distance or proof that player size alone caused the misses.
+On first inspection of the unprocessed scouting footage, the models mainly found players near the camera. Players on the far side were often missed, and some skeletons appeared where there was no obvious player. The distant players occupy fewer pixels, which is why we test enlargement and tiling. Visual inspection alone cannot tell us how fast coverage falls with distance or how much of that fall is due to player size.
 
-Verified tracking-based baseline coverage and hallucination rates are not yet available in the present evidence. Historical football prediction counts belong to a separate run and cannot substitute for these measures. There is also a difference in who contributes to the reference score. COCO's keypoint protocol excludes small person instances below its annotation-area threshold (\autoref{sec:benchmark-to-scouting}). A distant, in-view player can still be eligible in the football comparison when their pitch position is independently tracked. An apparently strong COCO baseline can therefore coexist with missed far-side players. The available data do not quantify a difference in detection rate between the two datasets.
+The football baseline still needs to be matched to tracking. An earlier run gives a prediction count, but a count alone cannot distinguish a real player from a duplicate or a false detection. There is also a difference in whom the datasets count. COCO omits people below its annotation area threshold from keypoint scoring (\autoref{sec:benchmark-to-scouting}). A tracked player on the far touchline can still be counted in the football comparison. We therefore cannot put a number on the gap between the two baselines from these results.
 
 \section{Which individual methods improve on unchanged input?}
 \label{sec:coco-preprocessing-results}
-The COCO reference experiment compares eleven preprocessing conditions with unchanged input for each pose pipeline. Three of the 29 completed nonbaseline combinations exceed their own baselines; the other 26 fall below them. All eleven YOLO26x Pose alternatives reduce reported AP. The four failed OpenPose conditions remain unavailable and are excluded from this count. Differences below are absolute AP points on the 0--100 scale, not relative percentage changes. They are descriptive: no uncertainty intervals or statistical-significance results have been established.
+Of the 27 completed comparisons with unchanged input, three improved keypoint AP and 24 reduced it. For YOLO26x Pose, all ten alternatives scored below baseline. The three failed OpenPose runs are excluded. Differences below are absolute AP points on the 0--100 scale. The report gives no uncertainty intervals or significance tests.
 
-\autoref{fig:coco-baseline-deltas} presents all conditions over the full range; \autoref{fig:coco-baseline-deltas-zoom} expands the region near zero. The separate views retain the large losses while making small differences legible. Both mark unavailable OpenPose outcomes, and Appendix~\ref{app:results} gives the underlying scores.
+\autoref{fig:coco-baseline-deltas} shows the full range of changes. \autoref{fig:coco-baseline-deltas-zoom} expands the area around zero so the small gains are visible. Both figures mark missing OpenPose scores. Appendix~\ref{app:results} gives the values.
 
-The two largest positive differences occur for HRNet-W32: FSRCNN super-resolution adds $+0.2253$ points and bicubic enlargement adds $+0.2113$. Both enlargement methods instead reduce YOLO and OpenPose AP, with losses between 0.0982 and 0.2373 points. Thus, the positive enlargement outcomes in this screen are confined to HRNet; neither method produces a shared improvement across the three pipelines.
+HRNet-W32 gained $+0.2253$ points with FSRCNN and $+0.2113$ with bicubic enlargement. These were the two largest gains. The same methods reduced AP for YOLO and OpenPose by between 0.0982 and 0.2373 points.
 
-For illumination and contrast processing, gamma brightening produces the third positive outcome: $+0.0149$ points for OpenPose. Its YOLO and HRNet differences are $-0.0068$ and $-0.0759$ points. CLAHE and gamma darkening reduce AP for all three models; the respective losses range from 0.2745 to 0.6040 and from 0.0332 to 0.2516 points. These aggregate results do not establish whether selected shaded or overexposed players benefit.
+Gamma brightening gave the third gain, $+0.0149$ points for OpenPose. The changes for YOLO and HRNet were $-0.0068$ and $-0.0759$ points. CLAHE reduced AP by 0.2745 to 0.6040 points across the three models. Gamma darkening reduced it by 0.0332 to 0.2516 points. The report gives no breakdown for players in shade or bright sunlight.
 
 Both denoising methods and unsharp masking also reduce AP in every completed comparison. Non-local means loses 2.6286 points for YOLO and 3.0580 for HRNet. Bilateral denoising loses between 0.9565 and 1.2034 points across the three models, while unsharp masking loses between 0.3700 and 0.6958 points.
 
-The largest completed losses occur for motion deblur and tiling. Deblur reduces AP by 44.1209 points for YOLO and 47.1322 for HRNet; tiling reduces it by 46.5519 and 43.8489 points, respectively. Person cropping yields a smaller but still substantial YOLO reduction of 8.4962 points, compared with 0.4153 for HRNet. These results concern the tested configurations, including coordinate restoration and prediction merging where applicable; they do not establish that the method families are generally unsuitable for pose estimation.
+The largest completed losses occur for motion deblur and tiling. Deblur reduces AP by 44.1209 points for YOLO and 47.1322 for HRNet; tiling reduces it by 46.5519 and 43.8489 points, respectively. These results apply to the tested configurations, including coordinate restoration and prediction merging where used. They do not establish that these method families are generally unsuitable for pose estimation.
 
-The COCO screen therefore supplies a reference for the scouting study, with small gains limited to individual model--condition pairs. It does not resolve the football-specific hypotheses about distant players, shadows or bright jerseys. Those require the separate scouting evaluation; a weak COCO result alone does not invalidate them. Possible explanations for the observed patterns are considered in \autoref{chap:discussion}.
+None of the methods improved all three models on COCO. Whether a filter helps the distant or shaded players it was chosen for remains a question for the scouting footage. \autoref{chap:discussion} considers why the models might respond differently.
 
 \section{Implications for the scouting pipeline}
 \label{sec:cost-football-evidence}
 \paragraph{Choosing an enlargement candidate.}
-Processing time provides an additional metric alongside the pose outcomes. \autoref{tab:selected-preprocessing-times} summarises selected conditions from the COCO report; the complete list appears in \autoref{tab:preprocessing-times}. These durations include input reading, processing and artifact encoding/writing, so even unchanged input has a preparation cost. Each condition's value is shared across the three model rows and counted once. It is not an isolated filter execution time or a sum of the three model runtimes.
+\autoref{tab:selected-preprocessing-times} gives preparation times for selected COCO methods. The full list is in \autoref{tab:preprocessing-times}. The clock covers reading the source images, processing them and writing the results. This explains why even the unchanged images take time to prepare. All three models use the same prepared inputs, so each time is counted once.
 
 \begin{table}[htbp]
 \centering
@@ -75,13 +75,13 @@ Non-local means denoising & 2,306.00 \\
 \end{table}
 \FloatBarrier
 
-The two positive HRNet enlargement outcomes illustrate why time is useful context: FSRCNN and bicubic enlargement differ by only 0.0140 AP points, while FSRCNN's recorded preparation takes approximately 2.7 times as long. Gamma brightening has a preparation duration close to unchanged input, alongside its small positive OpenPose difference. Non-local means has the longest reported preparation time and reduces AP for both models with completed outcomes. These observations describe the recorded run, without establishing statistical or practical superiority.
+For HRNet, only 0.0140 AP points separated FSRCNN and bicubic enlargement. Preparing the inputs with FSRCNN took about 2.7 times as long. Preparing the images with gamma brightening took about as long as preparing the originals and gave OpenPose a small gain. Non-local means took the longest and reduced AP for both models that finished. These timings describe this run.
 
-Model execution is recorded separately as runner wall time, including input handling and adapter work rather than network inference alone. Hardware conditions and timing variability have not been independently established, and evaluation duration and complete suite wall time are unavailable. The measurements therefore support a supplementary preparation-cost comparison, not a claim about complete pipeline throughput.
+The separate model runtime includes reading the inputs and running the adapter as well as inference. The hardware conditions and timing variation have yet to be verified. The report gives no time for evaluation or for running the whole suite, so it cannot tell us how long a complete match would take to process.
 
 \paragraph{What can be selected for football?}
-The benchmark favours keeping the unprocessed path available for every model. If the football comparison can test only one enlargement condition first, bicubic with HRNet is the candidate supported by the observed AP and preparation times. A four-frame green/white jersey preview illustrates why the combination stage needs its own evaluation. Between 25.13\% and 39.14\% of image pixels changed across those frames. That measures how much of the image the operation altered. None of the four frames underwent pose inference in the preview.
+The proposed pipeline keeps the original frame as its default for every model. For distant players, the first alternative to try is HRNet with bicubic enlargement, given its AP and preparation time. In a separate preview, the green and white jersey filter changed between 25.13\% and 39.14\% of the pixels per frame across four frames. That preview shows where the filter acts. No pose model ran on the four frames.
 
-There are no verified football player-presence or joint-completeness scores for the single methods or for the configured combinations in \autoref{tab:football-combinations}. In particular, single-filter AP on COCO cannot be added to predict the score of a filter chain. Deciding whether to enable a condition for distant or shaded players depends on matched football frames, including eligible players missed entirely. The pitch-coordinate export makes that comparison possible once alignment has been verified.
+Football scores for individual filters and the combinations in \autoref{tab:football-combinations} are still pending. Adding the COCO scores for two filters would not tell us how they work together. Once the pitch coordinates align with tracking, we can compare the same players on the same frames, including players who received no pose at all.
 
 \input{figures/results}
