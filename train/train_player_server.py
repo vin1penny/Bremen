@@ -1,4 +1,4 @@
-"""Train a football-player crop detector with a YOLO26 detection backbone."""
+"""Train a football player detector with a YOLO26 detection backbone."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,7 @@ def main() -> None:
     if not isinstance(config, dict) or "train" not in config or "val" not in config:
         raise ValueError("Expected a YOLO detection data.yaml with train and val splits")
     if "kpt_shape" in config:
-        raise ValueError("Player crop training needs detection labels, not keypoint labels")
+        raise ValueError("Player detector training requires bounding-box labels")
 
     args.project.mkdir(parents=True, exist_ok=True)
     model = YOLO(args.model)
@@ -55,7 +55,7 @@ def main() -> None:
         "box_mAP50": float(metrics.box.map50),
         "box_mAP50-95": float(metrics.box.map),
         "metrics": metrics.results_dict,
-        "note": "Verify class IDs and football-video crops before adopting this checkpoint.",
+        "note": "Verify class IDs and predicted boxes on football footage before adopting this checkpoint.",
     }
     (checkpoint.parent.parent / "player-validation.json").write_text(
         json.dumps(payload, indent=2)

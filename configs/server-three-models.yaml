@@ -3,7 +3,7 @@ input: ../footage/sample_30.mov
 output_dir: ../experiment-output/three-models
 
 # The list order is the processing order. Add, remove, or reorder registered
-# processors to define an ablation. Insert `crop` wherever detection should occur.
+# processors to define an ablation.
 processors:
   - type: resize
     params:
@@ -13,16 +13,6 @@ processors:
     params:
       clip_limit: 2.0
       tile_grid: [8, 8]
-  - type: crop
-    params:
-      padding_ratio: 0.10
-      min_size: 32
-      detector:
-        checkpoint: ../models/player-yolo26-best.pt
-        confidence: 0.30
-        # Verify the class IDs in the newly trained detector before running.
-        class_ids: [1, 2, 3]
-        track: true
 
 cache:
   # On the shared server, change this to your regenerable cache directory,
@@ -54,6 +44,8 @@ models:
       - --det-model
       - whole_image
     checkpoint: ../models/hrnet-w32.pth
+    auxiliary_checkpoints:
+      detector: ../models/player-yolo26-best.pt
     batch_size: 64
     min_batch_size: 1
     devices: [0, 1, 2, 3]

@@ -18,7 +18,7 @@ from football_pose.coco_evaluation import load_coco_config, run_coco
 from football_pose.hrnet_input import add_hrnet_arguments, detector_parameters
 from football_pose.jobs import atomic_write_json
 from football_pose.preprocessing import build_pipeline
-from football_pose.preprocessing.cropping import UltralyticsDetectionProvider
+from football_pose.hrnet_detector import UltralyticsDetectionProvider
 from football_pose.screening import load_screening
 
 
@@ -28,7 +28,6 @@ def expand_coco_screening(path: Path, *, device: int):
     visible = [part.strip() for part in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if part.strip()]
     if visible and str(device) not in visible:
         raise ValueError(f"GPU {device} is outside CUDA_VISIBLE_DEVICES={','.join(visible)}")
-    host_device = str(visible.index(str(device))) if visible else str(device)
     suite = load_screening(path)
     if any(len(method.processor_specs()) > 1 for method in suite.methods):
         raise ValueError("Composite conditions are supported by screen-preprocessing; screen-coco requires single steps")
@@ -47,9 +46,6 @@ def expand_coco_screening(path: Path, *, device: int):
         values["processors"] = [spec.model_dump(mode="json") for spec in method.processor_specs()]
         for model in values["models"]:
             model["devices"] = [device]
-        for processor in values["processors"]:
-            if processor["type"] == "crop":
-                    processor["params"]["detector"]["device"] = host_device
         expanded[method.name] = type(base).model_validate(values)
     return suite, expanded
 

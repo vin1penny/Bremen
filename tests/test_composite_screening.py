@@ -123,24 +123,12 @@ def test_all_chain_checkpoints_resolve_relative_to_suite(tmp_path):
         "base_config": "base.yaml", "output_root": "results", "cache_root": "cache",
         "methods": [{"name": "baseline"}, {"name": "chain", "processors": [
             {"type": "super_resolution", "params": {"checkpoint": "weights/sr.pb"}},
-            {"type": "crop", "params": {"detector": {"checkpoint": "weights/detector.pt"}}},
+            {"type": "super_resolution", "params": {"checkpoint": "weights/second.pb"}},
         ]}],
     }))
     steps = load_screening(path).methods[-1].processor_specs()
     assert steps[0].params["checkpoint"] == str(tmp_path / "weights/sr.pb")
-    assert steps[1].params["detector"]["checkpoint"] == str(tmp_path / "weights/detector.pt")
-
-
-def test_expansion_rejects_chains_that_violate_experiment_constraints(tmp_path, tiny_video):
-    path = _local_suite(tmp_path, tiny_video)
-    payload = yaml.safe_load(path.read_text())
-    payload["methods"] = [{"name": "baseline"}, {"name": "two-crops", "processors": [
-        {"type": "crop", "params": {"detector": {"checkpoint": "unused.pt"}}},
-        {"type": "crop", "params": {"detector": {"checkpoint": "unused.pt"}}},
-    ]}]
-    path.write_text(yaml.safe_dump(payload))
-    with pytest.raises(ValueError, match="crop"):
-        expand_screening(path, device=0)
+    assert steps[1].params["checkpoint"] == str(tmp_path / "weights/second.pb")
 
 
 def test_chain_screening_runs_and_records_order_geometry_and_metadata(tmp_path, tiny_video, monkeypatch):

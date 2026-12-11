@@ -186,13 +186,13 @@ def test_coco_resume_reuses_verified_results_and_rejects_changed_weights(dataset
         run_coco(config, resume_directory=directory)
 
 
-def test_coco_empty_crop_artifact_still_scores_all_images(dataset, tmp_path, monkeypatch):
+def test_coco_empty_artifact_still_scores_all_images(dataset, tmp_path, monkeypatch):
     from football_pose.preprocessing.base import Pipeline
-    class EmptyCrop:
-        name = "crop"
+    class EmptyProcessor:
+        name = "empty"
         def process(self, packet, context):
             return []
-    monkeypatch.setattr("football_pose.coco_evaluation.build_pipeline", lambda specs: Pipeline([EmptyCrop()]))
+    monkeypatch.setattr("football_pose.coco_evaluation.build_pipeline", lambda specs: Pipeline([EmptyProcessor()]))
     config, _ = _mock_config(dataset, tmp_path)
     report = json.loads(run_coco(config).read_text())
     assert report["success"]
@@ -216,34 +216,19 @@ def test_cross_region_nms_keeps_native_score_and_same_region_people(tmp_path):
     assert [p["score"] for p in export_predictions(path, [3], cross_region_iou=.5)] == [.9, .8]
 
 
-def test_coco_crop_rejects_tracking_and_football_detector(dataset, tmp_path):
-    from football_pose.coco_evaluation import CocoConfig
-    _, values = _mock_config(dataset, tmp_path)
-    values["processors"] = [{"type": "crop", "params": {"detector": {
-        "track": True, "class_ids": [0], "expected_class_names": {0: "person"}}}}]
-    with pytest.raises(ValueError, match="independent"):
-        CocoConfig.model_validate(values)
-    values["processors"][0]["params"]["detector"] = {"track": False, "class_ids": [1, 2, 3]}
-    with pytest.raises(ValueError, match="COCO crops"):
-        CocoConfig.model_validate(values)
-
-
 def test_full_screening_matrix_and_separate_coco_detector(monkeypatch):
     from football_pose.coco_screening import expand_coco_screening
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     repository = Path(__file__).resolve().parents[1]
     _, expanded = expand_coco_screening(repository / "configs/lyra-coco-preprocessing-screen.yaml", device=4)
-    assert len(expanded) == 12
+    assert len(expanded) == 11
     assert len(expanded["baseline"].models) == 3
     assert not expanded["baseline"].processors
     assert all(model.devices == [4] for config in expanded.values() for model in config.models)
-    detector = expanded["crop"].processors[0].params["detector"]
-    assert detector["device"] == "4"
-    assert detector["track"] is False
-    assert detector["class_ids"] == [0]
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "4")
     _, reserved = expand_coco_screening(repository / "configs/lyra-coco-preprocessing-screen.yaml", device=4)
-    assert reserved["crop"].processors[0].params["detector"]["device"] == "0"
+    assert "crop" not in reserved
+    assert reserved["baseline"].models[-1].auxiliary_checkpoints["detector"].name == "yolo11x.pt"
     assert reserved["baseline"].models[0].devices == [4]
 
 

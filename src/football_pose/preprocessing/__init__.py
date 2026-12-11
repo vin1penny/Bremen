@@ -4,7 +4,6 @@ from typing import Any, Callable
 
 from football_pose.configuration import ProcessorSpec
 from football_pose.preprocessing.base import Pipeline, Processor
-from football_pose.preprocessing.cropping import CropProcessor, UltralyticsDetectionProvider
 from football_pose.preprocessing.jersey import JerseyColorEnhancementProcessor
 from football_pose.preprocessing.opencv import (
     BilateralDenoiseProcessor,
@@ -49,13 +48,6 @@ def register_processor(name: str, factory: ProcessorFactory) -> None:
 
 
 def build_processor(spec: ProcessorSpec) -> Processor:
-    if spec.type == "crop":
-        params = dict(spec.params)
-        detector_params = params.pop("detector", None)
-        if not isinstance(detector_params, dict):
-            raise ValueError("crop requires a detector parameter mapping")
-        detector = UltralyticsDetectionProvider(**detector_params)
-        return CropProcessor(detector=detector, **params)
     try:
         factory = REGISTRY[spec.type]
     except KeyError as error:

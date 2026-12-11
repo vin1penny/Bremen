@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import cv2
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from football_pose.artifacts import ArtifactStore, stable_hash
 from football_pose.configuration import (
@@ -37,18 +37,6 @@ class CocoConfig(BaseModel):
     models: list[ModelSpec]
     processors: list[ProcessorSpec] = Field(default_factory=list)
     cross_region_iou: float = Field(default=0.5, gt=0, le=1)
-
-    @model_validator(mode="after")
-    def independent_images(self):
-        for processor in self.processors:
-            if processor.type == "crop":
-                detector = processor.params.get("detector", {})
-                if detector.get("track", True):
-                    raise ValueError("COCO images are independent: crop detector must set track: false")
-                names = {int(key): value for key, value in detector.get("expected_class_names", {}).items()}
-                if detector.get("class_ids") != [0] or names != {0: "person"}:
-                    raise ValueError("COCO crops require class_ids: [0] and expected_class_names: {0: person}")
-        return self
 
 
 def load_coco_config(path: Path) -> CocoConfig:
@@ -83,7 +71,7 @@ def export_predictions(path: Path, image_ids: list[int], *, cross_region_iou: fl
                 raise ValueError("Runner must emit person_score for ranked COCO evaluation")
             records.append(record)
     if cross_region_iou is not None:
-        # Suppress overlapping detections from different tiles/crops only. Full-image
+        # Suppress overlapping detections from different tiles only. Full-image
         # output and distinct detections from the same model input stay untouched.
         from football_pose.pitch_filter import _iou, _pose_bbox
         grouped = defaultdict(list)
@@ -255,7 +243,7 @@ def run_coco(
               "preprocessing_stage_timings": context.metadata.get("stage_timings", {}),
               "pycocotools": version("pycocotools"), "metric_scale": "0..1; -1 = unavailable",
               "protocol": "COCO keypoints OKS; maxDets=20; original-image coordinates; no pitch filtering; "
-                          "independent images; cross-region bbox NMS for tile/crop inputs",
+                          "independent images; cross-region bbox NMS for tiled inputs",
               "jobs": []}
     (output / "input-images.json").write_text(json.dumps(sources, indent=2))
     previous_jobs = {job["model_id"]: job for job in previous.get("jobs", [])}
@@ -279,7 +267,7 @@ def run_coco(
             predictions = export_predictions(
                 result.jsonl_path, image_ids,
                 cross_region_iou=config.cross_region_iou
-                if any(p.type in {"crop", "tile"} for p in config.processors) else None,
+                if any(p.type == "tile" for p in config.processors) else None,
             )
             predictions_path = directory / "coco-predictions.json"
             predictions_path.write_text(json.dumps(predictions))

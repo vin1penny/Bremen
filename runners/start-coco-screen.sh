@@ -35,7 +35,7 @@ if (( memory > 100 || utilization > 0 )); then
   exit 1
 fi
 
-# The new COCO detector is shared by learned cropping and the HRNet adapter.
+# The COCO detector supplies HRNet with person boxes.
 # Download only when missing, from the official Ultralytics release.
 detector=/mnt/storage2/vincent/football-pose/models/coco/yolo11x.pt
 mkdir -p "$(dirname "$detector")"
@@ -52,7 +52,7 @@ log="/mnt/storage2/vincent/football-pose/results/logs/coco-screen-$(date +%Y%m%d
 echo "Log: $log"
 {
   .venv/bin/python -m football_pose screen-coco "$configuration" --device "$gpu" --check-only
-  # All 36 combinations must pass before starting the full 5,000-image run.
+  # All 33 combinations must pass before starting the full 5,000-image run.
   .venv/bin/python -m football_pose screen-coco "$configuration" --device "$gpu" --limit 20
   .venv/bin/python -m football_pose screen-coco "$configuration" --device "$gpu"
 } 2>&1 | tee "$log"

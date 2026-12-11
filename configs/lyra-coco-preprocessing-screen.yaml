@@ -2,8 +2,7 @@ base_config: lyra-coco-preprocessing-base.yaml
 output_root: /mnt/storage2/vincent/football-pose/results/coco-preprocessing
 cache_root: /mnt/storage2/vincent/football-pose/cache/coco-preprocessing
 
-# Same twelve conditions as the football screen. COCO uses a generic person
-# detector and no temporal tracking; the detector is shared with HRNet.
+# Same eleven conditions as the football screen. HRNet uses a COCO person detector.
 methods:
   - name: baseline
   - name: resize-x2
@@ -50,17 +49,3 @@ methods:
     processor:
       type: tile
       params: {rows: 2, columns: 2, overlap_ratio: 0.1}
-  - name: crop
-    processor:
-      type: crop
-      params:
-        padding_ratio: 0.1
-        min_size: 32
-        detector:
-          checkpoint: /mnt/storage2/vincent/football-pose/models/coco/yolo11x.pt
-          confidence: 0.3
-          class_ids: [0]
-          expected_class_names: {0: person}
-          track: false
-          image_size: 640
-          device: '0'

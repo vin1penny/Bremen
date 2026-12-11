@@ -8,8 +8,7 @@ import time
 from typing import Any
 
 from football_pose.domain import FramePacket
-from football_pose.preprocessing.base import ProcessorContext
-from football_pose.preprocessing.cropping import CropProcessor, UltralyticsDetectionProvider
+from football_pose.hrnet_detector import HRNetPersonRegions, UltralyticsDetectionProvider
 
 
 def add_hrnet_arguments(parser: argparse.ArgumentParser) -> None:
@@ -38,32 +37,24 @@ def detector_parameters(namespace: argparse.Namespace, *, device: str) -> dict[s
         "confidence": namespace.detector_confidence,
         "class_ids": classes, "expected_class_names": {index: names[index] for index in classes},
         "image_size": namespace.detector_image_size, "device": device,
-        # Tiled packets are not successive video frames. This adapter does not
-        # advance a temporal tracker once per tile; the shared crop step may track.
-        "track": False,
     }
 
 
 def person_packets(
     packets: Iterable[FramePacket], *, namespace: argparse.Namespace,
-    context: ProcessorContext, stats: dict[str, Any],
+    stats: dict[str, Any],
 ) -> Iterator[FramePacket]:
     cropper = None
     try:
         for packet in packets:
             stats["input_packets"] += 1
-            if packet.source_bbox is not None:
-                # The shared learned-crop artifact already contains one person.
-                stats["reused_person_crops"] += 1
-                yield packet
-                continue
             if cropper is None:
-                cropper = CropProcessor(
+                cropper = HRNetPersonRegions(
                     detector=UltralyticsDetectionProvider(**detector_parameters(namespace, device="0")),
                     padding_ratio=namespace.crop_padding, min_size=namespace.crop_min_size,
                 )
             started = time.perf_counter()
-            crops = cropper.process(packet, context)
+            crops = cropper.regions(packet)
             stats["detector_crop_seconds"] += time.perf_counter() - started
             stats["detector_calls"] += 1
             stats["generated_person_crops"] += len(crops)

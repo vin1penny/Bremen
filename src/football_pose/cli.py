@@ -135,7 +135,7 @@ def compare_pitch_models(
 @app.command("screen-preprocessing")
 def screen_preprocessing(
     config: Path,
-    device: int = typer.Option(..., min=0, help="Reserved physical GPU ID; applied to every model and pitch/crop detector."),
+    device: int = typer.Option(..., min=0, help="Reserved physical GPU ID; applied to every model and the pitch detector."),
     methods: list[str] | None = typer.Option(None, "--method", help="Repeat to select conditions; baseline is always included."),
     models: list[str] | None = typer.Option(None, "--model"),
     check_only: bool = typer.Option(False, help="Validate assets, processor settings and Docker images without running experiments."),
@@ -208,7 +208,7 @@ def validate_config(
 
 @app.command("list-processors")
 def list_processors() -> None:
-    for name in sorted((*REGISTRY, "crop")):
+    for name in sorted(REGISTRY):
         typer.echo(name)
 
 

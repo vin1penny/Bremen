@@ -31,7 +31,7 @@ def _suite(tmp_path: Path, tiny_video: Path) -> Path:
     config = {
         "base_config": "base.yaml", "output_root": "results", "cache_root": "cache",
         "methods": [method.model_dump(mode="json") for method in load_screening(SUITE).methods
-                    if method.name not in {"super-resolution", "crop"}],
+                    if method.name != "super-resolution"],
     }
     path = tmp_path / "suite.yaml"
     path.write_text(yaml.safe_dump(config))
@@ -40,11 +40,11 @@ def _suite(tmp_path: Path, tiny_video: Path) -> Path:
 
 def test_suite_covers_generic_methods_and_fixes_shared_protocol() -> None:
     suite, expanded = expand_screening(SUITE, device=4)
-    assert len(expanded) == 12
+    assert len(expanded) == 11
     assert {spec.type for config in expanded.values() for spec in config.processors} == (
         # Jersey enhancement requires a match-specific palette and has its own suite.
         set(REGISTRY) - {"identity", "jersey_color_enhance"}
-    ) | {"crop"}
+    )
     baseline = expanded["baseline"]
     assert [model.id for model in baseline.models] == ["yolo26-pose", "openpose-body25", "hrnet-w32"]
     hrnet = baseline.models[-1]
@@ -63,7 +63,6 @@ def test_suite_covers_generic_methods_and_fixes_shared_protocol() -> None:
         assert config.cache.format == "auto"
         assert config.cache.root == suite.cache_root
         assert config.video_output.enabled
-    assert expanded["crop"].processors[0].params["detector"]["device"] == "4"
     assert expanded["resize-x2"].processors[0].params["scale"] == 2
     assert expanded["super-resolution"].processors[0].params["scale"] == 2
 
@@ -106,7 +105,7 @@ def test_preflight_checks_all_assets_and_reservation_before_writing(tmp_path, ti
 
 
 def test_hrnet_preflight_checks_the_same_player_detector_once(tmp_path, tiny_video, monkeypatch):
-    import football_pose.preprocessing.cropping as cropping
+    import football_pose.hrnet_detector as hrnet_detector
 
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     path = _suite(tmp_path, tiny_video)
@@ -127,7 +126,7 @@ def test_hrnet_preflight_checks_the_same_player_detector_once(tmp_path, tiny_vid
             pass
         def close(self):
             pass
-    monkeypatch.setattr(cropping, "UltralyticsDetectionProvider", Detector)
+    monkeypatch.setattr(hrnet_detector, "UltralyticsDetectionProvider", Detector)
     _, configs = expand_screening(path, device=4, methods={"clahe"})
     preflight(configs, device=4)
     assert len(called) == 1
@@ -242,46 +241,20 @@ def test_super_resolution_real_model_when_supplied() -> None:
     np.testing.assert_allclose(output.points_to_source([[32, 24]]), [[16, 12]])
 
 
-def test_crop_and_real_super_resolution_in_complete_screen(tmp_path, tiny_video, monkeypatch) -> None:
-    import football_pose.preprocessing as preprocessing
-    from football_pose.preprocessing.cropping import Detection
-
+def test_real_super_resolution_in_complete_screen(tmp_path, tiny_video, monkeypatch) -> None:
     checkpoint = os.environ.get("BREMEN_TEST_SR_CHECKPOINT")
     if not checkpoint:
         pytest.skip("set BREMEN_TEST_SR_CHECKPOINT to the pinned FSRCNN_x2.pb")
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     path = _suite(tmp_path, tiny_video)
     payload = yaml.safe_load(path.read_text())
-    external = [method.model_dump(mode="json") for method in load_screening(SUITE).methods
-                if method.name in {"crop", "super-resolution"}]
-    detector = tmp_path / "detector.pt"
-    detector.write_bytes(b"fixture")
-    for method in external:
-        params = method["processor"]["params"]
-        if method["name"] == "super-resolution":
-            params["checkpoint"] = checkpoint
-        else:
-            params["detector"]["checkpoint"] = str(detector)
-            params["min_size"] = 8
-    payload["methods"] += external
+    method = next(m.model_dump(mode="json") for m in load_screening(SUITE).methods
+                  if m.name == "super-resolution")
+    method["processor"]["params"]["checkpoint"] = checkpoint
+    payload["methods"].append(method)
     path.write_text(yaml.safe_dump(payload))
-    calls = []
-    class Detector:
-        def __init__(self, **kwargs):
-            self.device = kwargs["device"]
-        def detect(self, packet):
-            calls.append(packet.frame_index)
-            assert self.device == "0"
-            return [Detection((8, 8, 40, 40), 0.9, str(packet.frame_index))]
-        def close(self):
-            pass
-    monkeypatch.setattr(preprocessing, "UltralyticsDetectionProvider", Detector)
     result = run_screening(path, device=0)
     report = json.loads(result.read_text())
     assert report["success"]
-    assert len(report["conditions"]) == 12
-    assert calls == list(range(6))
-    assert len(report["checkpoint_sha256"]) == 2
-    crop = next(row for row in report["comparison"] if row["method"] == "crop")
-    assert crop["raw_records"] == 6
-    assert Path(crop["video"]).is_file()
+    assert len(report["conditions"]) == 11
+    assert len(report["checkpoint_sha256"]) == 1

@@ -138,14 +138,14 @@ def test_saved_run_can_render_radar_without_model_inference(tmp_path):
 
     screening_path = tmp_path / "screening.json"
     screening_path.write_text(json.dumps({"conditions": [
-        {"method": "baseline", "summary": report}, {"method": "crop", "status": "FAILED"},
+        {"method": "baseline", "summary": report}, {"method": "tile", "status": "FAILED"},
     ]}))
     result = runner.invoke(app, ["render-videos", str(screening_path), "--output-root", str(tmp_path / "videos")])
     assert result.exit_code == 0, result.output
     indices = [json.loads(p.read_text()) for p in (tmp_path / "videos").glob("videos-*.json")]
     screen_index = next(index for index in indices if index["source_report"] == str(screening_path))
     assert screen_index["videos"][0]["condition"] == "baseline"
-    assert screen_index["skipped"][0]["condition"] == "crop"
+    assert screen_index["skipped"][0]["condition"] == "tile"
 
     # Disabling the inset permits the older rendering inputs without a location file.
     settings = VideoOutputConfig(draw_radar=False)

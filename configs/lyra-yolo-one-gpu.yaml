@@ -26,7 +26,7 @@ pitch_filter:
   ankle_confidence: 0.2
   deduplication_iou: 0.5
 
-# Keep the first GPU test intentionally small and independent of the crop detector.
+# Keep the first GPU test intentionally small.
 # These are the same preprocessing stages already exercised by configs/mock.yaml.
 processors:
   - type: resize

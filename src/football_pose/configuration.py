@@ -137,9 +137,6 @@ class ExperimentConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_unique_components(self) -> "ExperimentConfig":
-        crop_count = sum(spec.type == "crop" for spec in self.processors)
-        if crop_count > 1:
-            raise ValueError("a pipeline may contain at most one crop boundary")
         model_ids = [model.id for model in self.models]
         if len(model_ids) != len(set(model_ids)):
             raise ValueError("model ids must be unique")

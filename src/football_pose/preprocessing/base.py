@@ -24,18 +24,14 @@ class Processor(Protocol):
 
 
 class Pipeline:
-    """Apply ordered processors; a processor may fan one frame into many crops."""
+    """Apply ordered processors; a processor may fan one frame into multiple tiles."""
 
     def __init__(self, processors: list[Processor]) -> None:
         self.processors = processors
 
     @property
-    def has_crop(self) -> bool:
-        return any(processor.name == "crop" for processor in self.processors)
-
-    @property
     def requires_png_shards(self) -> bool:
-        return any(processor.name in {"crop", "tile"} for processor in self.processors)
+        return any(processor.name == "tile" for processor in self.processors)
 
     def close(self) -> None:
         for processor in self.processors:

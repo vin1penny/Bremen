@@ -5,7 +5,7 @@ import pytest
 
 from football_pose.domain import FramePacket
 from football_pose.preprocessing.base import Pipeline, ProcessorContext
-from football_pose.preprocessing.cropping import CropProcessor, Detection
+from football_pose.hrnet_detector import HRNetPersonRegions, Detection
 from football_pose.preprocessing.opencv import (
     BilateralDenoiseProcessor,
     ClaheProcessor,
@@ -22,7 +22,7 @@ from football_pose.preprocessing.tiling import TileProcessor
 class StaticDetector:
     def detect(self, packet: FramePacket) -> list[Detection]:
         del packet
-        return [Detection((4.0, 5.0, 20.0, 25.0), 0.9, "7")]
+        return [Detection((4.0, 5.0, 20.0, 25.0), 0.9)]
 
 
 @pytest.fixture
@@ -78,13 +78,11 @@ def test_unsharp_mask_rejects_invalid_configuration(params: dict[str, object]) -
         UnsharpMaskProcessor(**params)
 
 
-def test_crop_after_resize_returns_original_frame_coordinates(packet: FramePacket) -> None:
-    pipeline = Pipeline(
-        [ResizeProcessor(scale=2), CropProcessor(detector=StaticDetector(), padding_ratio=0)]
-    )
-    output = list(pipeline.process([packet], ProcessorContext("e", "p")))[0]
+def test_hrnet_boxes_after_resize_returns_original_frame_coordinates(packet: FramePacket) -> None:
+    resized = ResizeProcessor(scale=2).process(packet, ProcessorContext("e", "p"))[0]
+    output = HRNetPersonRegions(detector=StaticDetector(), padding_ratio=0).regions(resized)[0]
     assert output.crop_id == "000000003-0000"
-    assert output.track_id == "7"
+    assert output.track_id is None
     assert output.source_bbox == pytest.approx((2.0, 2.5, 10.0, 12.5))
     np.testing.assert_allclose(output.points_to_source([[0, 0]]), [[2, 2.5]])
 
@@ -119,14 +117,10 @@ def test_tile_overlap_expands_internal_edges_without_losing_coverage(
     assert left.image.shape == right.image.shape == (32, 21, 3)
 
 
-def test_crop_after_tile_has_unique_nested_identity(packet: FramePacket) -> None:
-    pipeline = Pipeline(
-        [
-            TileProcessor(rows=1, columns=2),
-            CropProcessor(detector=StaticDetector(), padding_ratio=0),
-        ]
-    )
-    outputs = list(pipeline.process([packet], ProcessorContext("e", "p")))
+def test_hrnet_boxes_after_tile_has_unique_nested_identity(packet: FramePacket) -> None:
+    tiles = TileProcessor(rows=1, columns=2).process(packet, ProcessorContext("e", "p"))
+    adapter = HRNetPersonRegions(detector=StaticDetector(), padding_ratio=0)
+    outputs = [person for tile in tiles for person in adapter.regions(tile)]
 
     assert [output.crop_id for output in outputs] == [
         "000000003-tile-r00-c00-person-0000",
@@ -174,10 +168,10 @@ def test_sr_rejects_wrong_checksum_before_loading_graph(tmp_path) -> None:
         SuperResolutionProcessor(checkpoint=str(path), checkpoint_sha256="0" * 64)
 
 
-def test_crop_detector_is_lazy_uses_explicit_settings_and_filters_classes(tmp_path, monkeypatch, packet) -> None:
+def test_hrnet_detector_is_lazy_uses_explicit_settings_and_filters_classes(tmp_path, monkeypatch, packet) -> None:
     import supervision as sv
     import ultralytics
-    from football_pose.preprocessing.cropping import UltralyticsDetectionProvider
+    from football_pose.hrnet_detector import UltralyticsDetectionProvider
 
     checkpoint = tmp_path / "detector.pt"
     checkpoint.write_bytes(b"fixture")
@@ -200,15 +194,12 @@ def test_crop_detector_is_lazy_uses_explicit_settings_and_filters_classes(tmp_pa
     monkeypatch.setattr(sv.Detections, "from_ultralytics", lambda _: detections)
     provider = UltralyticsDetectionProvider(
         checkpoint=str(checkpoint), device="4", image_size=1920,
-        class_ids=[1, 2, 3], track=True,
+        class_ids=[1, 2, 3],
         expected_class_names={1: "goalkeeper", 2: "player", 3: "referee"},
     )
     assert calls == []
     first = provider.detect(packet)
     assert len(first) == 3
-    assert all(detection.track_id is not None for detection in first)
-    second = provider.detect(packet.derived(packet.image, frame_index=4, timestamp_seconds=0.4))
-    assert [detection.track_id for detection in first] == [detection.track_id for detection in second]
     assert calls[1]["device"] == "4"
     assert calls[1]["imgsz"] == 1920
     provider.close()
@@ -229,9 +220,9 @@ def test_pipeline_closes_external_processors() -> None:
     ("pose", {1: "goalkeeper", 2: "player", 3: "referee"}, "pose weights"),
     ("detect", {1: "bicycle", 2: "car", 3: "motorcycle"}, "expected_class_names"),
 ])
-def test_crop_preflight_rejects_wrong_task_or_class_map(tmp_path, monkeypatch, task, names, message) -> None:
+def test_hrnet_preflight_rejects_wrong_task_or_class_map(tmp_path, monkeypatch, task, names, message) -> None:
     import ultralytics
-    from football_pose.preprocessing.cropping import UltralyticsDetectionProvider
+    from football_pose.hrnet_detector import UltralyticsDetectionProvider
 
     checkpoint = tmp_path / "wrong.pt"
     checkpoint.write_bytes(b"fixture")
@@ -251,3 +242,11 @@ def test_crop_preflight_rejects_wrong_task_or_class_map(tmp_path, monkeypatch, t
             provider.validate()
     finally:
         provider.close()
+
+
+def test_removed_person_crop_is_not_a_preprocessor():
+    from football_pose.configuration import ProcessorSpec
+    from football_pose.preprocessing import build_pipeline
+
+    with pytest.raises(ValueError, match="unknown processor: crop"):
+        build_pipeline([ProcessorSpec(type="crop")])

@@ -117,9 +117,6 @@ def expand_screening(
             model.devices = [device]
         config.pitch_filter.device = str(device)
         config.fail_fast = False
-        for spec in config.processors:
-            if spec.type == "crop":
-                spec.params["detector"]["device"] = str(device)
         # Assignment to a copied model does not rerun cross-field validators.
         # Validate the final chain just as loading its exported YAML would.
         expanded[method.name] = ExperimentConfig.model_validate(config.model_dump())
@@ -147,7 +144,7 @@ def preflight(configs: dict[str, ExperimentConfig], *, device: int) -> None:
             for model in config.models:
                 if model.id == "hrnet-w32":
                     from football_pose.hrnet_input import add_hrnet_arguments, detector_parameters
-                    from football_pose.preprocessing.cropping import CropProcessor, UltralyticsDetectionProvider
+                    from football_pose.hrnet_detector import HRNetPersonRegions, UltralyticsDetectionProvider
 
                     if model.checkpoint is None:
                         raise ValueError("HRNet requires its own pose checkpoint")
@@ -159,7 +156,7 @@ def preflight(configs: dict[str, ExperimentConfig], *, device: int) -> None:
                     key = repr(params)
                     if key not in validated_detectors:
                         detector = UltralyticsDetectionProvider(**params)
-                        cropper = CropProcessor(
+                        cropper = HRNetPersonRegions(
                             detector=detector, padding_ratio=namespace.crop_padding,
                             min_size=namespace.crop_min_size,
                         )

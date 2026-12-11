@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from football_pose.domain import FramePacket
-from football_pose.preprocessing.cropping import Detection
+from football_pose.hrnet_detector import Detection
 from runners.hrnet import run as hrnet_run
 import football_pose.hrnet_input as hrnet_input
 
@@ -75,7 +75,6 @@ def test_full_frame_uses_existing_yolo_and_maps_crop_keypoints_to_source(tmp_pat
     assert params["image_size"] == 1920
     assert params["class_ids"] == [1, 2, 3]
     assert params["device"] == "0"
-    assert not params["track"]
     assert calls["pose"] == [(42, 36, 3)]
     assert row["keypoints"][0] == {"x": 7., "y": 10., "confidence": .8, "visibility": None}
     assert row["source_bbox"] == [2., 4., 20., 25.]
@@ -84,19 +83,6 @@ def test_full_frame_uses_existing_yolo_and_maps_crop_keypoints_to_source(tmp_pat
     stats = json.loads(capsys.readouterr().out)["hrnet_input"]
     assert stats["generated_person_crops"] == 1
     assert stats["detector_calls"] == 1
-
-
-def test_shared_person_crops_are_not_detected_again(tmp_path, monkeypatch):
-    packet = _frame(source_bbox=(2, 4, 20, 25), crop_id="shared-person-7", track_id="7",
-                    metadata={"detection_score": .95})
-    calls = _run(tmp_path, monkeypatch, [packet], detector=False)
-    hrnet_run.main()
-    assert calls["detector_init"] == []
-    assert calls["detect"] == []
-    row = json.loads((tmp_path / "predictions.jsonl").read_text())
-    assert row["track_id"] == "7"
-    assert row["crop_id"] == "shared-person-7"
-    assert row["person_score"] == .95
 
 
 def test_tiles_still_require_detection_and_get_unique_person_crop_ids(tmp_path, monkeypatch):
@@ -139,7 +125,6 @@ def test_coco_detector_uses_person_class_without_tracking(tmp_path):
     params = hrnet_input.detector_parameters(args, device="cpu")
     assert params["class_ids"] == [0]
     assert params["expected_class_names"] == {0: "person"}
-    assert params["track"] is False
     args.detector_class_ids = "1,2,3"
     with pytest.raises(ValueError, match="COCO|coco"):
         hrnet_input.detector_parameters(args, device="cpu")

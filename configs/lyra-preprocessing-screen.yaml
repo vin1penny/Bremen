@@ -3,7 +3,7 @@ output_root: /mnt/storage2/vincent/football-pose/results/football/single-step
 cache_root: /mnt/storage2/vincent/football-pose/cache/preprocessing
 
 # Each condition contains no processor (baseline) or exactly one processor.
-# The CLI sets all model, pitch and crop-detector devices with --device.
+# The CLI sets the model and pitch devices with --device.
 methods:
   - name: baseline
   - name: resize-x2
@@ -50,18 +50,3 @@ methods:
     processor:
       type: tile
       params: {rows: 2, columns: 2, overlap_ratio: 0.1}
-  - name: crop
-    processor:
-      type: crop
-      params:
-        padding_ratio: 0.1
-        min_size: 32
-        detector:
-          checkpoint: /mnt/storage2/vincent/football-pose/models/player-detection-best.pt
-          confidence: 0.3
-          # Verified local weights: 0 ball, 1 goalkeeper, 2 player, 3 referee.
-          class_ids: [1, 2, 3]
-          expected_class_names: {1: goalkeeper, 2: player, 3: referee}
-          track: true
-          image_size: 1920
-          device: "0"

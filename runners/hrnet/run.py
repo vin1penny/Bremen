@@ -8,7 +8,6 @@ import numpy as np
 from football_pose.artifacts import iter_artifact
 from football_pose.domain import PredictionRecord
 from football_pose.hrnet_input import add_hrnet_arguments, person_packets
-from football_pose.preprocessing.base import ProcessorContext
 from football_pose.model_mapping import bbox_to_source, canonical_keypoints
 from football_pose.runner_cli import batches, contract_args, contract_parser
 
@@ -39,10 +38,10 @@ def main() -> None:
         args.input_artifact, shard_index=args.shard_index, shard_count=args.shard_count
     )
     stats = {"input_packets": 0, "detector_calls": 0, "generated_person_crops": 0,
-             "reused_person_crops": 0, "detector_crop_seconds": 0.0, "pose_seconds": 0.0}
+             "detector_crop_seconds": 0.0, "pose_seconds": 0.0}
     crops = person_packets(
         packets, namespace=namespace,
-        context=ProcessorContext(args.experiment_id, args.pipeline_id), stats=stats,
+        stats=stats,
     )
     try:
         _write_predictions(args, inferencer, crops, stats)
